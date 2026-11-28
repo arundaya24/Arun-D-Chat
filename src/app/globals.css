@@ -1032,6 +1032,111 @@ input:focus-visible {
   color: var(--color-subtle);
 }
 
+.message-actions.is-user {
+  margin-top: 6px;
+}
+
+.edit-message-button {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: transparent;
+  color: #a1a1aa;
+  font-size: 11px;
+}
+
+.edit-message-button:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-ink);
+}
+
+html.light .edit-message-button {
+  color: #71717a;
+}
+
+html.light .edit-message-button:hover {
+  color: #18181b;
+}
+
+.message-row.is-user .message-main.is-editing {
+  width: min(85%, 680px);
+}
+
+.message-content.is-user.is-editing {
+  width: 100%;
+  padding: 12px;
+}
+
+.message-edit-form {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.message-edit-textarea {
+  width: 100%;
+  min-height: 112px;
+  resize: vertical;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-style: normal;
+  line-height: 1.6;
+}
+
+.message-edit-textarea:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.message-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.message-edit-button {
+  min-height: 30px;
+  padding: 5px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 12px;
+}
+
+.message-edit-button:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+}
+
+.message-edit-button.is-primary {
+  border-color: transparent;
+  background: var(--color-accent);
+  color: var(--color-btn-text);
+}
+
+.message-edit-button.is-primary:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+}
+
+.message-edit-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.message-edit-error {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 12px;
+}
+
 .copy-message-button {
   display: inline-flex;
   width: 28px;

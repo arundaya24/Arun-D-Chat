@@ -11,7 +11,9 @@ import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   persistChatMessagesPair,
+  persistChatAssistantMessage,
   fetchConversationById,
+  fetchConversationMessages,
   updateConversationTitle,
 } from "@/lib/chat/database";
 import { generateFastTitle } from "@/lib/utils";
@@ -71,6 +73,7 @@ export async function POST(req: Request) {
       chatId,
       userId = "user_default_01",
       clientContext,
+      editedMessage = false,
     } = body;
 
     const rawMessages = Array.isArray(messages) ? messages : [];
@@ -116,18 +119,35 @@ export async function POST(req: Request) {
         const validText = typeof text === "string" ? text.trim() : "";
         if (effectiveChatId && validText.length > 0) {
           try {
-            await persistChatMessagesPair(
-              effectiveChatId,
-              userPrompt,
-              validText
-            );
+            if (editedMessage === true) {
+              const storedMessages = await fetchConversationMessages(effectiveChatId);
+              const lastStoredMessage =
+                storedMessages[storedMessages.length - 1];
+              if (
+                lastStoredMessage?.role !== "user" ||
+                lastStoredMessage.content.trim() !== userPrompt
+              ) {
+                throw new Error(
+                  "Pesan yang diedit tidak cocok dengan percakapan tersimpan."
+                );
+              }
+              await persistChatAssistantMessage(effectiveChatId, validText);
+            } else {
+              await persistChatMessagesPair(
+                effectiveChatId,
+                userPrompt,
+                validText
+              );
+            }
 
             const chatData = await fetchConversationById(effectiveChatId);
             if (chatData && (chatData.title === "Percakapan Baru" || !chatData.title)) {
               const fastTitle = generateFastTitle(userPrompt);
               await updateConversationTitle(effectiveChatId, fastTitle);
             }
-          } catch (dbErr) {}
+          } catch (dbErr) {
+            console.error("Gagal menyimpan respons percakapan:", dbErr);
+          }
         }
 
         if (isAIConfigured() && validText.length > 0) {

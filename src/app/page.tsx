@@ -45,6 +45,7 @@ function ChatWorkspace() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const isSubmittingRef = useRef(false);
+  const isEditingMessageRef = useRef(false);
   const settingsControlRef = useRef<HTMLDivElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const activeChatIdRef = useRef<string | null>(null);
@@ -226,6 +227,7 @@ function ChatWorkspace() {
 
   const handleSelectChat = useCallback(
     async (chatId: string) => {
+      if (isEditingMessageRef.current) return;
       if (chatId === activeChatIdRef.current && !isMessagesLoading) return;
 
       if (isLoading) {
@@ -323,6 +325,7 @@ function ChatWorkspace() {
   }, [loadChats, loadMemoryCount, handleSelectChat]);
 
   const handleNewChat = useCallback(() => {
+    if (isEditingMessageRef.current) return;
     if (isLoading) {
       stop();
     }
@@ -368,6 +371,7 @@ function ChatWorkspace() {
   }, [handleNewChat, isMemoryModalOpen, isSidebarOpen]);
 
   const handleDeleteChat = async (chatId: string) => {
+    if (isEditingMessageRef.current) return;
     if (!confirm(t("confirmDeleteConversation"))) return;
 
     messagesCacheRef.current.delete(chatId);
@@ -475,6 +479,70 @@ function ChatWorkspace() {
         clientContext: getClientSystemContext(),
       },
     });
+  };
+
+  const handleEditMessage = async (
+    messageIndex: number,
+    originalContent: string,
+    editedContent: string
+  ) => {
+    const chatId = activeChatIdRef.current;
+    if (
+      !chatId ||
+      isLoading ||
+      isMessagesLoading ||
+      isEditingMessageRef.current
+    ) {
+      throw new Error(t("editMessageFailed"));
+    }
+
+    isEditingMessageRef.current = true;
+    try {
+      const response = await fetch(`/api/chats/${chatId}/messages`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messageIndex,
+          originalContent,
+          content: editedContent,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(
+          response.status === 409
+            ? t("editMessageConflict")
+            : t("editMessageFailed")
+        );
+      }
+
+      const editedMessage: Message = {
+        id: data.message?.id || messages[messageIndex]?.id || crypto.randomUUID(),
+        role: "user",
+        content: editedContent.trim(),
+      };
+      const updatedMessages = [
+        ...messages.slice(0, messageIndex),
+        editedMessage,
+      ];
+      messagesCacheRef.current.set(chatId, updatedMessages);
+      setMessages(updatedMessages);
+      setErrorMessage(null);
+
+      void reload({
+        body: {
+          chatId,
+          userId: "user_default_01",
+          clientContext: getClientSystemContext(),
+          editedMessage: true,
+        },
+      });
+    } catch (error) {
+      console.error("Gagal mengedit pesan:", error);
+      throw error instanceof Error ? error : new Error(t("editMessageFailed"));
+    } finally {
+      isEditingMessageRef.current = false;
+    }
   };
 
   const activeChatTitle =
@@ -643,6 +711,7 @@ function ChatWorkspace() {
             errorMessage={errorMessage}
             onDismissError={() => setErrorMessage(null)}
             onReload={handleReload}
+            onEditMessage={handleEditMessage}
           />
 
           <footer className="workspace-footer">

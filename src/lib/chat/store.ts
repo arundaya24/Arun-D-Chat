@@ -188,4 +188,33 @@ export const localChatsStore = {
     persistStorage();
     return message;
   },
+
+  replaceMessageAndTruncate(
+    conversationId: string,
+    messageIndex: number,
+    content: string
+  ): ChatMessage | null {
+    ensureStorageLoaded();
+    const conversationMessages = this.getMessages(conversationId);
+    const target = conversationMessages[messageIndex];
+    if (!target || target.role !== "user") return null;
+
+    const removedIds = new Set(
+      conversationMessages.slice(messageIndex + 1).map((message) => message.id)
+    );
+    target.content = content;
+    globalThis.__local_messages = (globalThis.__local_messages || []).filter(
+      (message) => !removedIds.has(message.id)
+    );
+
+    const conversation = (globalThis.__local_conversations || []).find(
+      (item) => item.id === conversationId
+    );
+    if (conversation) {
+      conversation.updated_at = new Date().toISOString();
+    }
+
+    persistStorage();
+    return target;
+  },
 };

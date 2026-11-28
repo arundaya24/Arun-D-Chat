@@ -8,6 +8,7 @@ import {
   User,
   Copy,
   Check,
+  Pencil,
   RotateCcw,
   MessageCircle,
   Lightbulb,
@@ -24,6 +25,11 @@ interface ChatAreaProps {
   activeChatId?: string | null;
   onSendPreset: (text: string) => void;
   onReload: () => void;
+  onEditMessage: (
+    messageIndex: number,
+    originalContent: string,
+    editedContent: string
+  ) => Promise<void>;
   errorMessage?: string | null;
   onDismissError?: () => void;
 }
@@ -36,6 +42,7 @@ export function ChatArea({
   activeChatId,
   onSendPreset,
   onReload,
+  onEditMessage,
   errorMessage,
   onDismissError,
 }: ChatAreaProps) {
@@ -46,6 +53,18 @@ export function ChatArea({
   const prevMessagesLengthRef = useRef(messages.length);
   const prevActiveChatIdRef = useRef<string | null>(activeChatId || null);
   const isSwitchingChatRef = useRef(false);
+  const [editingMessageIndex, setEditingMessageIndex] = useState<number | null>(
+    null
+  );
+  const [editText, setEditText] = useState("");
+  const [pendingEditIndex, setPendingEditIndex] = useState<number | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEditingMessageIndex(null);
+    setPendingEditIndex(null);
+    setEditError(null);
+  }, [activeChatId]);
 
   const handleScroll = () => {
     if (!scrollContainerRef.current) return;
@@ -115,6 +134,31 @@ export function ChatArea({
     return () => observer.disconnect();
   }, [activeChatId, isMessagesLoading, isLoading]);
 
+  const saveEditedMessage = async (
+    messageIndex: number,
+    originalContent: string
+  ) => {
+    const updatedContent = editText.trim();
+    if (!updatedContent || pendingEditIndex !== null) return;
+
+    setPendingEditIndex(messageIndex);
+    setEditError(null);
+    try {
+      await onEditMessage(messageIndex, originalContent, updatedContent);
+      setEditingMessageIndex(null);
+      setEditText("");
+      requestAnimationFrame(() => {
+        bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+      });
+    } catch (error) {
+      setEditError(
+        error instanceof Error ? error.message : t("editMessageFailed")
+      );
+    } finally {
+      setPendingEditIndex(null);
+    }
+  };
+
   return (
     <div
       ref={scrollContainerRef}
@@ -159,18 +203,104 @@ export function ChatArea({
                   {isUser ? <User size={15} /> : <Sparkles size={15} />}
                 </div>
 
-                <div className="message-main">
+                <div
+                  className={`message-main${
+                    editingMessageIndex === index ? " is-editing" : ""
+                  }`}
+                >
                   <div className="message-author">
                     <span>{isUser ? displayName : "Arun-D'Chat"}</span>
                   </div>
 
-                  <div className={`message-content${isUser ? " is-user" : ""}`}>
-                    {isUser ? (
+                  <div
+                    className={`message-content${isUser ? " is-user" : ""}${
+                      editingMessageIndex === index ? " is-editing" : ""
+                    }`}
+                  >
+                    {isUser && editingMessageIndex === index ? (
+                      <div className="message-edit-form">
+                        <textarea
+                          autoFocus
+                          value={editText}
+                          onChange={(event) => setEditText(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                              setEditingMessageIndex(null);
+                              setEditError(null);
+                            } else if (
+                              event.key === "Enter" &&
+                              (event.metaKey || event.ctrlKey)
+                            ) {
+                              event.preventDefault();
+                              void saveEditedMessage(index, message.content);
+                            }
+                          }}
+                          placeholder={t("editMessagePlaceholder")}
+                          aria-label={t("editMessage")}
+                          disabled={pendingEditIndex === index}
+                          className="message-edit-textarea"
+                        />
+                        {editError && (
+                          <p className="message-edit-error" role="alert">
+                            {editError}
+                          </p>
+                        )}
+                        <div className="message-edit-actions">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingMessageIndex(null);
+                              setEditError(null);
+                            }}
+                            disabled={pendingEditIndex === index}
+                            className="message-edit-button active:scale-95"
+                          >
+                            {t("cancel")}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void saveEditedMessage(index, message.content)
+                            }
+                            disabled={
+                              pendingEditIndex === index || !editText.trim()
+                            }
+                            className="message-edit-button is-primary active:scale-95"
+                          >
+                            {pendingEditIndex === index
+                              ? t("saving")
+                              : t("saveMessageEdit")}
+                          </button>
+                        </div>
+                      </div>
+                    ) : isUser ? (
                       message.content
                     ) : (
                       <MarkdownRenderer content={message.content} />
                     )}
                   </div>
+
+                  {isUser &&
+                    editingMessageIndex !== index &&
+                    !isLoading &&
+                    !isMessagesLoading && (
+                      <div className="message-actions is-user">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingMessageIndex(index);
+                            setEditText(message.content);
+                            setEditError(null);
+                          }}
+                          className="edit-message-button active:scale-95"
+                          title={t("editMessage")}
+                          aria-label={t("editMessage")}
+                        >
+                          <Pencil size={13} />
+                          <span>{t("editMessage")}</span>
+                        </button>
+                      </div>
+                    )}
 
                   {!isUser && (
                     <div className="message-actions">

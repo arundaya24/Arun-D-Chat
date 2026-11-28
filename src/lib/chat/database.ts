@@ -269,3 +269,111 @@ export async function persistChatMessagesPair(
     }
   }
 }
+
+export async function replaceConversationUserMessage(
+  conversationId: string,
+  messageIndex: number,
+  expectedContent: string,
+  content: string
+): Promise<ChatMessage | null> {
+  const messages = await fetchConversationMessages(conversationId);
+  const target = messages[messageIndex];
+  if (
+    !target ||
+    target.role !== "user" ||
+    target.content.trim() !== expectedContent.trim()
+  ) {
+    return null;
+  }
+
+  const laterIds = messages
+    .slice(messageIndex + 1)
+    .map((message) => message.id);
+  const supabase = isSupabaseConfigured() ? getSupabaseAdmin() : null;
+
+  if (supabase) {
+    const { error: updateError } = await supabase
+      .from("messages")
+      .update({ content })
+      .eq("id", target.id);
+
+    if (updateError) {
+      throw updateError;
+    }
+
+    if (laterIds.length > 0) {
+      const { error: deleteError } = await supabase
+        .from("messages")
+        .delete()
+        .in("id", laterIds);
+
+      if (deleteError) {
+        const { error: rollbackError } = await supabase
+          .from("messages")
+          .update({ content: target.content })
+          .eq("id", target.id);
+        if (rollbackError) {
+          console.error("Gagal memulihkan pesan setelah pemangkasan gagal:", rollbackError);
+        }
+        throw deleteError;
+      }
+    }
+  }
+
+  const localMessage = localChatsStore.replaceMessageAndTruncate(
+    conversationId,
+    messageIndex,
+    content
+  );
+  if (!localMessage && !supabase) {
+    return null;
+  }
+
+  return { ...target, content };
+}
+
+export async function persistChatAssistantMessage(
+  conversationId: string,
+  content: string
+): Promise<void> {
+  localChatsStore.addMessage({
+    conversation_id: conversationId,
+    role: "assistant",
+    content,
+  });
+
+  const supabase = isSupabaseConfigured() ? getSupabaseAdmin() : null;
+  if (!supabase) return;
+
+  const { error: messageError } = await supabase.from("messages").insert({
+    conversation_id: conversationId,
+    role: "assistant",
+    content,
+  });
+
+  if (messageError) {
+    const { error: legacyError } = await supabase.from("messages").insert({
+      chat_id: conversationId,
+      role: "assistant",
+      content,
+    });
+    if (legacyError) {
+      throw legacyError;
+    }
+  }
+
+  const now = new Date().toISOString();
+  const { error: conversationError } = await supabase
+    .from("conversations")
+    .update({ updated_at: now })
+    .eq("id", conversationId);
+  if (conversationError) {
+    const { error: legacyConversationError } = await supabase
+      .from("chats")
+      .update({ updated_at: now })
+      .eq("id", conversationId);
+    if (legacyConversationError) {
+      console.error("Gagal memperbarui waktu percakapan:", legacyConversationError);
+    }
+  }
+}
