@@ -20,10 +20,16 @@ export function MarkdownRenderer({ content }: MarkdownRendererProps) {
         components={{
           code({ className, children, ...props }: any) {
             const match = /language-(\w+)/.exec(className || "");
-            const codeString = String(children).replace(/\n$/, "");
+            const codeString = getTextContent(children).replace(/\n$/, "");
 
             if (match) {
-              return <CodeBlock language={match[1]} code={codeString} />;
+              return (
+                <CodeBlock
+                  language={match[1]}
+                  code={codeString}
+                  highlightedCode={children}
+                />
+              );
             }
 
             return (
@@ -34,6 +40,17 @@ export function MarkdownRenderer({ content }: MarkdownRendererProps) {
                 {children}
               </code>
             );
+          },
+          pre({ children }: { children?: React.ReactNode }) {
+            const childNodes = React.Children.toArray(children);
+            if (
+              childNodes.length === 1 &&
+              React.isValidElement(childNodes[0]) &&
+              childNodes[0].type === CodeBlock
+            ) {
+              return childNodes[0];
+            }
+            return <pre>{children}</pre>;
           },
           table({ children }: any) {
             return (
@@ -92,7 +109,28 @@ export function MarkdownRenderer({ content }: MarkdownRendererProps) {
   );
 }
 
-function CodeBlock({ language, code }: { language: string; code: string }) {
+function getTextContent(node: React.ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(getTextContent).join("");
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return getTextContent(node.props.children);
+  }
+  return "";
+}
+
+function CodeBlock({
+  language,
+  code,
+  highlightedCode,
+}: {
+  language: string;
+  code: string;
+  highlightedCode: React.ReactNode;
+}) {
   const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
 
@@ -130,7 +168,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
         </button>
       </div>
       <pre>
-        <code className="hljs">{code}</code>
+        <code className="hljs">{highlightedCode}</code>
       </pre>
     </div>
   );
