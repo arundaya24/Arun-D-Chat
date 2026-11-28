@@ -896,6 +896,7 @@ input:focus-visible {
   min-height: 0;
   flex: 1;
   overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
   padding: 25px 16px 176px;
   overflow-anchor: none;
   overscroll-behavior-y: contain;
@@ -929,8 +930,11 @@ input:focus-visible {
 }
 
 .message-stack {
-  width: min(100%, 736px);
-  margin: 0 auto;
+  position: relative;
+  left: 50%;
+  width: min(calc(100% + 12px), 736px);
+  margin: 0;
+  transform: translateX(-50%);
 }
 
 .message-row {
