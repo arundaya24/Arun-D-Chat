@@ -946,8 +946,8 @@ input:focus-visible {
 }
 
 .message-row.is-user {
-  flex-direction: row-reverse;
-  justify-content: flex-start;
+  flex-direction: row;
+  justify-content: flex-end;
 }
 
 .message-mark {
@@ -974,7 +974,6 @@ input:focus-visible {
 
 .message-row.is-assistant .message-main {
   flex: 1;
-  margin-right: 44px;
 }
 
 .message-row.is-user .message-main {
