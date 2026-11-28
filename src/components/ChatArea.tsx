@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useRef, useEffect, useLayoutEffect, useState } from "react";
+import React, {
+  useCallback,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { Message } from "ai";
 import {
   Sparkles,
@@ -30,6 +36,8 @@ interface ChatAreaProps {
     originalContent: string,
     editedContent: string
   ) => Promise<void>;
+  onShowScrollToLatestChange: (show: boolean) => void;
+  scrollToLatestRef: React.MutableRefObject<() => void>;
   errorMessage?: string | null;
   onDismissError?: () => void;
 }
@@ -43,12 +51,13 @@ export function ChatArea({
   onSendPreset,
   onReload,
   onEditMessage,
+  onShowScrollToLatestChange,
+  scrollToLatestRef,
   errorMessage,
   onDismissError,
 }: ChatAreaProps) {
   const { t } = useLanguage();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
   const prevMessagesLengthRef = useRef(messages.length);
   const prevActiveChatIdRef = useRef<string | null>(activeChatId || null);
@@ -60,6 +69,21 @@ export function ChatArea({
   const [pendingEditIndex, setPendingEditIndex] = useState<number | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
 
+  const scrollToBottom = useCallback(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    container.scrollTop = container.scrollHeight;
+    isNearBottomRef.current = true;
+    onShowScrollToLatestChange(false);
+  }, [onShowScrollToLatestChange]);
+
+  useEffect(() => {
+    scrollToLatestRef.current = scrollToBottom;
+    return () => {
+      scrollToLatestRef.current = () => {};
+    };
+  }, [scrollToBottom, scrollToLatestRef]);
+
   useEffect(() => {
     setEditingMessageIndex(null);
     setPendingEditIndex(null);
@@ -69,7 +93,11 @@ export function ChatArea({
   const handleScroll = () => {
     if (!scrollContainerRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef.current;
-    isNearBottomRef.current = scrollHeight - scrollTop - clientHeight < 80;
+    const distanceToBottom = scrollHeight - scrollTop - clientHeight;
+    isNearBottomRef.current = distanceToBottom < 100;
+    onShowScrollToLatestChange(
+      distanceToBottom >= 100 && messages.length > 0 && !isMessagesLoading
+    );
   };
 
   useLayoutEffect(() => {
@@ -87,20 +115,17 @@ export function ChatArea({
     }
 
     if (chatChanged || isSwitchingChatRef.current) {
-      container.scrollTop = container.scrollHeight;
+      scrollToBottom();
       prevMessagesLengthRef.current = messages.length;
-      isNearBottomRef.current = true;
 
       const rafId = requestAnimationFrame(() => {
-        if (scrollContainerRef.current) {
-          scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
-        }
+        scrollToBottom();
         isSwitchingChatRef.current = false;
       });
 
       return () => cancelAnimationFrame(rafId);
     }
-  }, [activeChatId, isMessagesLoading, messages.length]);
+  }, [activeChatId, isMessagesLoading, messages.length, scrollToBottom]);
 
   useEffect(() => {
     if (isMessagesLoading || isSwitchingChatRef.current) return;
@@ -110,12 +135,12 @@ export function ChatArea({
     const isNewMessage = messages.length > prevMessagesLengthRef.current;
     prevMessagesLengthRef.current = messages.length;
 
-    if (isNewMessage) {
-      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-    } else if (isLoading && isNearBottomRef.current) {
-      container.scrollTop = container.scrollHeight;
+    if (isNewMessage && messages[messages.length - 1]?.role === "user") {
+      scrollToBottom();
+    } else if (isNearBottomRef.current) {
+      scrollToBottom();
     }
-  }, [messages, isLoading, isMessagesLoading]);
+  }, [messages, isMessagesLoading, scrollToBottom]);
 
   useEffect(() => {
     const container = scrollContainerRef.current;
@@ -125,14 +150,14 @@ export function ChatArea({
     if (!stack) return;
 
     const observer = new ResizeObserver(() => {
-      if (isSwitchingChatRef.current || (isNearBottomRef.current && isLoading)) {
-        container.scrollTop = container.scrollHeight;
+      if (isSwitchingChatRef.current || isNearBottomRef.current) {
+        scrollToBottom();
       }
     });
 
     observer.observe(stack);
     return () => observer.disconnect();
-  }, [activeChatId, isMessagesLoading, isLoading]);
+  }, [activeChatId, isMessagesLoading, scrollToBottom]);
 
   const saveEditedMessage = async (
     messageIndex: number,
@@ -147,9 +172,7 @@ export function ChatArea({
       await onEditMessage(messageIndex, originalContent, updatedContent);
       setEditingMessageIndex(null);
       setEditText("");
-      requestAnimationFrame(() => {
-        bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-      });
+      requestAnimationFrame(scrollToBottom);
     } catch (error) {
       setEditError(
         error instanceof Error ? error.message : t("editMessageFailed")
@@ -352,7 +375,6 @@ export function ChatArea({
             </div>
           )}
 
-          <div ref={bottomRef} />
         </div>
       )}
     </div>

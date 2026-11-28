@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useEffect } from "react";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowDown, ArrowUp, Square } from "lucide-react";
 import { useLanguage } from "./LanguageProvider";
 
 interface ChatInputProps {
@@ -10,6 +10,8 @@ interface ChatInputProps {
   handleSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
   isLoading: boolean;
   stop: () => void;
+  showScrollToLatest: boolean;
+  onScrollToLatest: () => void;
 }
 
 export function ChatInput({
@@ -18,6 +20,8 @@ export function ChatInput({
   handleSubmit,
   isLoading,
   stop,
+  showScrollToLatest,
+  onScrollToLatest,
 }: ChatInputProps) {
   const { t } = useLanguage();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -45,7 +49,18 @@ export function ChatInput({
   };
 
   return (
-    <div className="w-full max-w-3xl mx-auto px-4 pb-4 md:pb-6">
+    <div className="chat-input-wrap w-full max-w-3xl mx-auto px-4 pb-4 md:pb-6">
+      {showScrollToLatest && (
+        <button
+          type="button"
+          onClick={onScrollToLatest}
+          className="scroll-to-latest active:scale-95"
+          title={t("jumpToLatest")}
+          aria-label={t("jumpToLatest")}
+        >
+          <ArrowDown size={17} aria-hidden="true" />
+        </button>
+      )}
       <form
         onSubmit={handleSubmit}
         className="chat-composer pointer-events-auto relative flex flex-col w-full rounded-2xl md:rounded-3xl border border-black/10 dark:border-white/10 backdrop-blur-md shadow-2xl transition-[border-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-within:border-black/25 dark:focus-within:border-white/25 focus-within:shadow-md"

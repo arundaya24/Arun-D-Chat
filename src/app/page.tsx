@@ -43,6 +43,7 @@ function ChatWorkspace() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [memoryCount, setMemoryCount] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [showScrollToLatest, setShowScrollToLatest] = useState(false);
 
   const isSubmittingRef = useRef(false);
   const isEditingMessageRef = useRef(false);
@@ -52,6 +53,7 @@ function ChatWorkspace() {
   const loadingChatIdRef = useRef<string | null>(null);
   const selectChatAbortControllerRef = useRef<AbortController | null>(null);
   const messagesCacheRef = useRef<Map<string, Message[]>>(new Map());
+  const scrollToLatestRef = useRef<() => void>(() => {});
   const memoryRefreshTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
@@ -242,6 +244,7 @@ function ChatWorkspace() {
       setActiveChatId(chatId);
       setIsSidebarOpen(false);
       setErrorMessage(null);
+      setShowScrollToLatest(false);
 
       try {
         localStorage.setItem("arun_active_chat_id", chatId);
@@ -338,6 +341,7 @@ function ChatWorkspace() {
     setMessages([]);
     setInput("");
     setErrorMessage(null);
+    setShowScrollToLatest(false);
     setIsSidebarOpen(false);
 
     try {
@@ -712,6 +716,8 @@ function ChatWorkspace() {
             onDismissError={() => setErrorMessage(null)}
             onReload={handleReload}
             onEditMessage={handleEditMessage}
+            onShowScrollToLatestChange={setShowScrollToLatest}
+            scrollToLatestRef={scrollToLatestRef}
           />
 
           <footer className="workspace-footer">
@@ -721,6 +727,8 @@ function ChatWorkspace() {
               handleSubmit={handleChatSubmit}
               isLoading={isLoading}
               stop={stop}
+              showScrollToLatest={showScrollToLatest}
+              onScrollToLatest={() => scrollToLatestRef.current()}
             />
           </footer>
         </div>
