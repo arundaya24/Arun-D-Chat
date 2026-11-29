@@ -1,13 +1,17 @@
-import { streamText } from "ai";
-import { getChatModel, getAIProvider, isAIConfigured } from "@/lib/ai/provider";
+import { formatStreamPart, streamText, TextStreamPart } from "ai";
+import { NextResponse } from "next/server";
+import { getAIModelCatalog, getDefaultModelOption } from "@/lib/ai/models";
+import {
+  getProviderKey,
+  loadAISettings,
+} from "@/lib/ai/settings";
+import { createChatModel } from "@/lib/ai/provider";
 import {
   retrieveRelevantMemories,
   buildAugmentedSystemPrompt,
   extractAndSaveMemories,
-  generateChatTitle,
 } from "@/lib/memory/service";
 import { getClientSystemContext } from "@/lib/client-context";
-import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase";
 import { checkRateLimit } from "@/lib/rate-limit";
 import {
   persistChatMessagesPair,
@@ -15,8 +19,11 @@ import {
   fetchConversationById,
   fetchConversationMessages,
   updateConversationTitle,
+  fetchConversationModelPreference,
+  saveConversationModelPreference,
 } from "@/lib/chat/database";
 import { generateFastTitle } from "@/lib/utils";
+import { AIModelOption } from "@/types";
 
 export const maxDuration = 60;
 
@@ -27,16 +34,211 @@ function isValidUUID(id: string): boolean {
   return UUID_REGEX.test(id);
 }
 
-export async function GET() {
-  return new Response(
-    JSON.stringify({
-      status: "active",
-      message: "API endpoint Arun-D'Chat aktif. Kirim permintaan POST dengan payload pesan.",
-      aiConfigured: isAIConfigured(),
-      supabaseConfigured: isSupabaseConfigured(),
-    }),
-    { status: 200, headers: { "Content-Type": "application/json" } }
+function errorStatus(error: unknown): number | null {
+  if (typeof error !== "object" || error === null) return null;
+  const record = error as Record<string, unknown>;
+  const status = record.statusCode || record.status;
+  return typeof status === "number" ? status : null;
+}
+
+function isRetryableProviderError(error: unknown): boolean {
+  const status = errorStatus(error);
+  if (status !== null) {
+    return status === 401 || status === 403 || status === 408 || status === 429 || status >= 500;
+  }
+  return (
+    error instanceof TypeError ||
+    (error instanceof Error && /network|fetch|timeout|timed out/i.test(error.message))
   );
+}
+
+function publicProviderError(error: unknown): string {
+  const status = errorStatus(error);
+  if (status === 429) return "Provider sedang membatasi permintaan. Coba lagi nanti.";
+  if (status === 401 || status === 403) {
+    return "Provider menolak kredensial atau akses model.";
+  }
+  if (status && status >= 500) {
+    return "Provider sedang mengalami gangguan.";
+  }
+  if (status === 408 || error instanceof TypeError) {
+    return "Koneksi ke provider terputus.";
+  }
+  return error instanceof Error
+    ? error.message
+    : "Terjadi kesalahan saat menghubungi provider AI.";
+}
+
+function streamResponseHeaders(
+  model: AIModelOption,
+  fallbackFrom?: string
+): Headers {
+  const headers = new Headers({
+    "Content-Type": "text/plain; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "X-Vercel-AI-Data-Stream": "v1",
+    "x-arun-model-id": model.id,
+  });
+  if (fallbackFrom) headers.set("x-arun-fallback-from", fallbackFrom);
+  return headers;
+}
+
+type PrimedStream = {
+  model: AIModelOption;
+  iterator: AsyncIterator<TextStreamPart<Record<string, never>>>;
+  firstPart: TextStreamPart<Record<string, never>>;
+};
+
+function encodeStreamPart(
+  part: TextStreamPart<Record<string, never>>,
+  controller: ReadableStreamDefaultController<Uint8Array>
+): void {
+  if (part.type === "text-delta") {
+    controller.enqueue(
+      new TextEncoder().encode(formatStreamPart("text", part.textDelta))
+    );
+    return;
+  }
+
+  if (part.type === "step-finish") {
+    controller.enqueue(
+      new TextEncoder().encode(
+        formatStreamPart("finish_step", {
+          finishReason: part.finishReason,
+          usage: {
+            promptTokens: part.usage.promptTokens,
+            completionTokens: part.usage.completionTokens,
+          },
+          isContinued: part.isContinued,
+        })
+      )
+    );
+    return;
+  }
+
+  if (part.type === "finish") {
+    controller.enqueue(
+      new TextEncoder().encode(
+        formatStreamPart("finish_message", {
+          finishReason: part.finishReason,
+          usage: {
+            promptTokens: part.usage.promptTokens,
+            completionTokens: part.usage.completionTokens,
+          },
+        })
+      )
+    );
+    return;
+  }
+
+  if (part.type === "error") {
+    controller.enqueue(
+      new TextEncoder().encode(
+        formatStreamPart("error", publicProviderError(part.error))
+      )
+    );
+  }
+}
+
+async function primeStream(
+  model: AIModelOption,
+  system: string,
+  messages: Array<{ role: "user" | "assistant"; content: string }>,
+  abortSignal: AbortSignal | undefined,
+  onFinish: Parameters<typeof streamText>[0]["onFinish"]
+): Promise<PrimedStream> {
+  const apiKey = await loadAISettings().then((settings) =>
+    getProviderKey(settings, model.provider)
+  );
+  if (!apiKey) {
+    throw new Error(`API key provider ${model.provider} belum tersedia.`);
+  }
+
+  const result = streamText({
+    model: createChatModel(model, apiKey),
+    system,
+    messages,
+    abortSignal,
+    onFinish,
+  });
+  const iterator = result.fullStream[Symbol.asyncIterator]();
+
+  while (true) {
+    const next = await iterator.next();
+    if (next.done) {
+      throw new Error("Provider menutup stream tanpa respons.");
+    }
+    if (next.value.type === "error") {
+      throw next.value.error;
+    }
+    if (next.value.type === "text-delta" || next.value.type === "finish") {
+      return {
+        model,
+        iterator,
+        firstPart: next.value,
+      };
+    }
+  }
+}
+
+function createStreamResponse(
+  primed: PrimedStream,
+  fallbackFrom?: string
+): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let part: TextStreamPart<Record<string, never>> | undefined =
+        primed.firstPart;
+      try {
+        while (part) {
+          encodeStreamPart(part, controller);
+          if (part.type === "finish") break;
+          const next = await primed.iterator.next();
+          if (next.done) break;
+          part = next.value;
+          if (part.type === "error") {
+            encodeStreamPart(part, controller);
+            break;
+          }
+        }
+      } catch (error) {
+        controller.enqueue(
+          encoder.encode(
+            formatStreamPart("error", publicProviderError(error))
+          )
+        );
+      } finally {
+        controller.close();
+      }
+    },
+    async cancel() {
+      await primed.iterator.return?.();
+    },
+  });
+
+  return new Response(body, {
+    status: 200,
+    headers: streamResponseHeaders(primed.model, fallbackFrom),
+  });
+}
+
+export async function GET() {
+  try {
+    const settings = await loadAISettings();
+    const catalog = await getAIModelCatalog(settings);
+    return NextResponse.json({
+      status: "active",
+      message: "API endpoint Arun-D'Chat aktif.",
+      aiConfigured: catalog.models.length > 0,
+    });
+  } catch {
+    return NextResponse.json({
+      status: "active",
+      aiConfigured: false,
+    });
+  }
 }
 
 export async function POST(req: Request) {
@@ -44,26 +246,12 @@ export async function POST(req: Request) {
     const ip = req.headers.get("x-forwarded-for") || "anonymous_client";
     const rateCheck = checkRateLimit(ip, 30, 60 * 1000);
     if (!rateCheck.allowed) {
-      return new Response(
-        JSON.stringify({
+      return NextResponse.json(
+        {
           error:
             "Terlalu banyak permintaan (Rate limit exceeded). Silakan tunggu sebentar.",
-        }),
-        { status: 429, headers: { "Content-Type": "application/json" } }
-      );
-    }
-
-    if (!isAIConfigured()) {
-      const provider = getAIProvider();
-      const keyName =
-        provider === "openai"
-          ? "OPENAI_API_KEY"
-          : "GOOGLE_GENERATIVE_AI_API_KEY";
-      return new Response(
-        JSON.stringify({
-          error: `API Key belum dikonfigurasi. Silakan tambahkan ${keyName} di file .env.local untuk mulai mengobrol.`,
-        }),
-        { status: 400, headers: { "Content-Type": "application/json" } }
+        },
+        { status: 429 }
       );
     }
 
@@ -74,48 +262,81 @@ export async function POST(req: Request) {
       userId = "user_default_01",
       clientContext,
       editedMessage = false,
+      modelId: requestedModelId,
     } = body;
 
     const rawMessages = Array.isArray(messages) ? messages : [];
     const validMessages = rawMessages
-      .filter((m) => m && (m.role === "user" || m.role === "assistant"))
-      .map((m) => ({
-        role: m.role as "user" | "assistant",
-        content: String(m.content || "").trim(),
+      .filter((message) => message && (message.role === "user" || message.role === "assistant"))
+      .map((message) => ({
+        role: message.role as "user" | "assistant",
+        content: String(message.content || "").trim(),
       }))
-      .filter((m) => m.content.length > 0);
+      .filter((message) => message.content.length > 0);
 
     if (validMessages.length === 0) {
-      return new Response(
-        JSON.stringify({ error: "Pesan tidak boleh kosong." }),
-        { status: 400, headers: { "Content-Type": "application/json" } }
+      return NextResponse.json({ error: "Pesan tidak boleh kosong." }, { status: 400 });
+    }
+
+    const settings = await loadAISettings();
+    const catalog = await getAIModelCatalog(settings);
+    const conversationPreference =
+      typeof chatId === "string" && isValidUUID(chatId)
+        ? await fetchConversationModelPreference(chatId)
+        : null;
+    const requestedId =
+      typeof requestedModelId === "string"
+        ? requestedModelId
+        : conversationPreference?.modelId || settings.defaultModelId;
+    const requestedModel = catalog.models.find(
+      (model) => model.id === requestedId
+    );
+    const defaultModel = getDefaultModelOption(
+      catalog.models,
+      settings.defaultModelId
+    );
+    const selectedModel = requestedModel || defaultModel;
+
+    if (!selectedModel) {
+      return NextResponse.json(
+        {
+          error:
+            "Belum ada model AI aktif. Tambahkan API key provider di Pengaturan.",
+        },
+        { status: 503 }
       );
     }
 
     const boundedMessages = validMessages.slice(-14);
     const lastUserMessage = [...boundedMessages]
       .reverse()
-      .find((m) => m.role === "user");
+      .find((message) => message.role === "user");
     const userPrompt = lastUserMessage?.content || "";
-
     const userAgentHeader = req.headers.get("user-agent") || undefined;
     const effectiveContext =
       clientContext || getClientSystemContext(userAgentHeader);
-
     const relevantMemories = await retrieveRelevantMemories(userPrompt, userId);
     const systemPrompt = buildAugmentedSystemPrompt(
       relevantMemories,
       effectiveContext
     );
-    const model = getChatModel();
 
-    const result = await streamText({
-      model,
-      system: systemPrompt,
-      messages: boundedMessages,
-      temperature: 0.7,
-      async onFinish({ text }) {
-        const effectiveChatId = chatId || body.conversationId;
+    const effectiveChatId = chatId || body.conversationId;
+    if (
+      typeof effectiveChatId === "string" &&
+      isValidUUID(effectiveChatId) &&
+      selectedModel.id !== conversationPreference?.modelId
+    ) {
+      await saveConversationModelPreference(effectiveChatId, {
+        modelId: selectedModel.id,
+        promptTokens: null,
+        contextLimit: null,
+        usageModelId: null,
+      });
+    }
+
+    const finishForModel = (model: AIModelOption) =>
+      async ({ text, usage }: { text: string; usage: { promptTokens: number; completionTokens: number } }) => {
         const validText = typeof text === "string" ? text.trim() : "";
         if (effectiveChatId && validText.length > 0) {
           try {
@@ -141,29 +362,100 @@ export async function POST(req: Request) {
             }
 
             const chatData = await fetchConversationById(effectiveChatId);
-            if (chatData && (chatData.title === "Percakapan Baru" || !chatData.title)) {
-              const fastTitle = generateFastTitle(userPrompt);
-              await updateConversationTitle(effectiveChatId, fastTitle);
+            if (
+              chatData &&
+              (chatData.title === "Percakapan Baru" || !chatData.title)
+            ) {
+              await updateConversationTitle(
+                effectiveChatId,
+                generateFastTitle(userPrompt)
+              );
             }
-          } catch (dbErr) {
-            console.error("Gagal menyimpan respons percakapan:", dbErr);
+            await saveConversationModelPreference(effectiveChatId, {
+              modelId: model.id,
+              promptTokens: usage.promptTokens,
+              contextLimit: model.contextLimit,
+              usageModelId: model.id,
+            });
+          } catch (databaseError) {
+            console.error(
+              "Gagal menyimpan respons atau penggunaan percakapan."
+            );
+            if (databaseError instanceof Error) {
+              console.error(databaseError.message);
+            }
           }
         }
 
-        if (isAIConfigured() && validText.length > 0) {
-          extractAndSaveMemories(userPrompt, validText, userId).catch(() => {});
+        if (validText.length > 0) {
+          void extractAndSaveMemories(
+            userPrompt,
+            validText,
+            userId,
+            createChatModel(model, getProviderKey(settings, model.provider) || "")
+          ).catch(() => {});
         }
-      },
-    });
+      };
 
-    return result.toDataStreamResponse();
-  } catch (error: any) {
-    console.error("Error pada /api/chat:", error);
-    return new Response(
-      JSON.stringify({
-        error: error.message || "Terjadi kesalahan internal pada server AI.",
-      }),
-      { status: 500, headers: { "Content-Type": "application/json" } }
+    let activeModel = selectedModel;
+    let fallbackFrom: string | undefined =
+      requestedModelId &&
+      typeof requestedModelId === "string" &&
+      requestedModelId !== selectedModel.id
+        ? requestedModelId
+        : undefined;
+    let primed: PrimedStream;
+
+    try {
+      primed = await primeStream(
+        activeModel,
+        systemPrompt,
+        boundedMessages,
+        req.signal,
+        finishForModel(activeModel)
+      );
+    } catch (primaryError) {
+      const backupModel = settings.fallbackEnabled
+        ? catalog.models.find(
+            (model) => model.provider !== selectedModel.provider
+          )
+        : undefined;
+      if (!backupModel || !isRetryableProviderError(primaryError)) {
+        const status = errorStatus(primaryError);
+        return NextResponse.json(
+          { error: publicProviderError(primaryError) },
+          { status: status === 400 ? 400 : 502 }
+        );
+      }
+
+      try {
+        activeModel = backupModel;
+        fallbackFrom = selectedModel.id;
+        primed = await primeStream(
+          activeModel,
+          systemPrompt,
+          boundedMessages,
+          req.signal,
+          finishForModel(activeModel)
+        );
+      } catch (fallbackError) {
+        const status = errorStatus(fallbackError);
+        return NextResponse.json(
+          { error: publicProviderError(fallbackError) },
+          { status: status === 400 ? 400 : 502 }
+        );
+      }
+    }
+
+    return createStreamResponse(primed, fallbackFrom);
+  } catch (error) {
+    console.error("Error pada /api/chat:", publicProviderError(error));
+    const status = errorStatus(error);
+    return NextResponse.json(
+      {
+        error: publicProviderError(error),
+      },
+      { status: status && status >= 400 && status < 500 ? status : 500 }
     );
   }
 }

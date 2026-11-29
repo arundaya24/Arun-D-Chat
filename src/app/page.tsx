@@ -790,6 +790,21 @@ function ChatWorkspace() {
                   role="group"
                   aria-label={t("settings")}
                 >
+                  <button
+                    type="button"
+                    className="settings-item"
+                    onClick={() => {
+                      setIsSettingsOpen(false);
+                      setIsAISettingsOpen(true);
+                    }}
+                  >
+                    <Sparkles size={15} aria-hidden="true" />
+                    <span className="settings-item-copy">
+                      <span>{t("aiProviders")}</span>
+                      <small>{t("aiSettingsTitle")}</small>
+                    </span>
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </button>
                   <div className="settings-theme-row">
                     <span className="settings-section-label">{t("theme")}</span>
                     <ThemeToggle theme={theme} onToggle={handleToggleTheme} />
@@ -917,6 +932,12 @@ function ChatWorkspace() {
               stop={stop}
               showScrollToLatest={showScrollToLatest}
               onScrollToLatest={() => scrollToLatestRef.current()}
+              models={models}
+              selectedModelId={selectedModelId}
+              onModelChange={handleModelChange}
+              contextUsage={contextUsage}
+              hasConversation={messages.length > 0}
+              modelNotice={modelNotice}
             />
           </footer>
         </div>
@@ -936,6 +957,13 @@ function ChatWorkspace() {
         currentName={displayName || t("defaultUserName")}
         onClose={handleCloseDisplayNameModal}
         onSave={handleSaveDisplayName}
+      />
+      <AISettingsModal
+        isOpen={isAISettingsOpen}
+        onClose={() => {
+          setIsAISettingsOpen(false);
+          void loadAIModels();
+        }}
       />
     </div>
   );
