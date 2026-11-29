@@ -1,67 +1,47 @@
+import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { embed } from "ai";
-import { AIProvider } from "@/types";
+import { AIModelOption, AIProvider } from "@/types";
 
-export function getAIProvider(): AIProvider {
-  const provider = (process.env.AI_PROVIDER || "google").toLowerCase();
-  return provider === "openai" ? "openai" : "google";
+export function createChatModel(model: AIModelOption, apiKey: string) {
+  if (model.provider === "google") {
+    return createGoogleGenerativeAI({ apiKey })(model.id);
+  }
+  if (model.provider === "anthropic") {
+    return createAnthropic({ apiKey })(model.id);
+  }
+  if (model.provider === "groq") {
+    return createOpenAI({
+      apiKey,
+      baseURL: "https://api.groq.com/openai/v1",
+    })(model.id);
+  }
+  if (model.provider === "openrouter") {
+    return createOpenAI({
+      apiKey,
+      baseURL: "https://openrouter.ai/api/v1",
+      headers: {
+        "HTTP-Referer": process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
+        "X-Title": "Arun-D'Chat",
+      },
+    })(model.id);
+  }
+  return createOpenAI({ apiKey })(model.id);
+}
+
+export function getEnvironmentEmbeddingProvider(): AIProvider | null {
+  if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) return "google";
+  if (process.env.OPENAI_API_KEY) return "openai";
+  return null;
 }
 
 export function isAIConfigured(): boolean {
-  const provider = getAIProvider();
-  if (provider === "openai") {
-    const key = process.env.OPENAI_API_KEY;
-    return Boolean(
-      key && !key.includes("your_openai_api_key") && key.trim().length > 10
-    );
-  }
-  const key = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-  return Boolean(
-    key &&
-    !key.includes("your_google_gemini_api_key") &&
-    key.trim().length > 10
-  );
-}
-
-export function getChatModel() {
-  const provider = getAIProvider();
-
-  if (provider === "openai") {
-    const openai = createOpenAI({
-      apiKey: process.env.OPENAI_API_KEY || "",
-    });
-    const modelName = process.env.AI_MODEL || "gpt-4o";
-    return openai(modelName);
-  }
-
-  const google = createGoogleGenerativeAI({
-    apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY || "",
-  });
-  const modelName = process.env.AI_MODEL || "gemini-3.5-flash-lite";
-  return google(modelName);
-}
-
-export function getFastModel() {
-  const provider = getAIProvider();
-
-  if (provider === "openai") {
-    const openai = createOpenAI({
-      apiKey: process.env.OPENAI_API_KEY || "",
-    });
-    const modelName = process.env.AI_FAST_MODEL || "gpt-4o-mini";
-    return openai(modelName);
-  }
-
-  const google = createGoogleGenerativeAI({
-    apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY || "",
-  });
-  const modelName = process.env.AI_FAST_MODEL || "gemini-3.1-flash-lite";
-  return google(modelName);
+  return getEnvironmentEmbeddingProvider() !== null;
 }
 
 export function getEmbeddingModel() {
-  const provider = getAIProvider();
+  const provider = getEnvironmentEmbeddingProvider();
 
   if (provider === "openai") {
     const openai = createOpenAI({
@@ -84,9 +64,13 @@ export function getEmbeddingModel() {
 }
 
 export async function generateEmbedding(text: string): Promise<number[]> {
-  const embeddingModel = getEmbeddingModel();
+  if (!getEnvironmentEmbeddingProvider()) {
+    throw new Error(
+      "Embedding memori memerlukan GOOGLE_GENERATIVE_AI_API_KEY atau OPENAI_API_KEY di environment."
+    );
+  }
   const { embedding } = await embed({
-    model: embeddingModel,
+    model: getEmbeddingModel(),
     value: text.replace(/\n/g, " ").trim(),
   });
   return embedding;

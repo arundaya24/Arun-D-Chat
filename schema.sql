@@ -34,6 +34,22 @@ CREATE TABLE IF NOT EXISTS public.messages (
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_id ON public.messages(conversation_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON public.messages(chat_id, created_at ASC);
 
+CREATE TABLE IF NOT EXISTS public.conversation_model_preferences (
+    conversation_id TEXT PRIMARY KEY,
+    model_id TEXT,
+    prompt_tokens INTEGER CHECK (prompt_tokens IS NULL OR prompt_tokens >= 0),
+    context_limit INTEGER CHECK (context_limit IS NULL OR context_limit > 0),
+    usage_model_id TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE TABLE IF NOT EXISTS public.ai_provider_settings (
+    id TEXT PRIMARY KEY DEFAULT 'global',
+    encrypted_payload TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    CONSTRAINT ai_provider_settings_singleton CHECK (id = 'global')
+);
+
 CREATE TABLE IF NOT EXISTS public.memories (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id TEXT NOT NULL DEFAULT 'user_default_01',
@@ -107,6 +123,8 @@ EXECUTE FUNCTION update_updated_at_column();
 ALTER TABLE public.conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.chats ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.conversation_model_preferences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ai_provider_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.memories ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS "Public / Service Access Conversations" ON public.conversations;

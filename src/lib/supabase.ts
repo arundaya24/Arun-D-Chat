@@ -42,6 +42,10 @@ export function isSupabaseConfigured(): boolean {
   );
 }
 
+export function hasSupabaseServiceRoleKey(): boolean {
+  return isValidSupabaseKey(process.env.SUPABASE_SERVICE_ROLE_KEY || "");
+}
+
 let cachedAdminClient: SupabaseClient | null = null;
 
 export function getSupabaseAdmin(): SupabaseClient | null {

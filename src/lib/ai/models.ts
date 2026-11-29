@@ -1,0 +1,394 @@
+import { AIModelOption, AIProvider } from "@/types";
+import { getProviderKey, StoredAISettings } from "@/lib/ai/settings";
+
+interface ModelListResult {
+  models: AIModelOption[];
+  errors: Partial<Record<AIProvider, string>>;
+}
+
+interface OpenRouterEntry {
+  id: string;
+  name: string;
+  context_length: number;
+  architecture: {
+    input_modalities?: string[];
+    output_modalities?: string[];
+  };
+  pricing: {
+    prompt: string;
+    completion: string;
+  };
+  top_provider?: {
+    max_completion_tokens?: number;
+  };
+  created?: number;
+  expiration_date?: string | null;
+}
+
+const providers: AIProvider[] = [
+  "google",
+  "openai",
+  "anthropic",
+  "groq",
+  "openrouter",
+];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function asNumber(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function asString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function arrayFrom(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+async function fetchJSON(
+  url: string,
+  headers?: Record<string, string>
+): Promise<unknown> {
+  const response = await fetch(url, {
+    headers,
+    cache: "no-store",
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  return response.json();
+}
+
+async function fetchOpenRouterDirectory(): Promise<OpenRouterEntry[]> {
+  const json = await fetchJSON("https://openrouter.ai/api/v1/models");
+  if (!isRecord(json)) return [];
+
+  return arrayFrom(json.data)
+    .filter((entry): entry is Record<string, unknown> => isRecord(entry))
+    .map((entry) => {
+      const architecture = isRecord(entry.architecture)
+        ? entry.architecture
+        : {};
+      const pricing = isRecord(entry.pricing) ? entry.pricing : {};
+      const topProvider = isRecord(entry.top_provider)
+        ? entry.top_provider
+        : {};
+      return {
+        id: asString(entry.id),
+        name: asString(entry.name),
+        context_length: asNumber(entry.context_length),
+        architecture: {
+          input_modalities: arrayFrom(architecture.input_modalities).filter(
+            (item): item is string => typeof item === "string"
+          ),
+          output_modalities: arrayFrom(architecture.output_modalities).filter(
+            (item): item is string => typeof item === "string"
+          ),
+        },
+        pricing: {
+          prompt: asString(pricing.prompt),
+          completion: asString(pricing.completion),
+        },
+        top_provider: {
+          max_completion_tokens: asNumber(topProvider.max_completion_tokens),
+        },
+        created: asNumber(entry.created),
+        expiration_date:
+          typeof entry.expiration_date === "string"
+            ? entry.expiration_date
+            : null,
+      };
+    });
+}
+
+function createOption(
+  id: string,
+  displayName: string,
+  provider: AIProvider,
+  contextLimit: number,
+  outputLimit: number,
+  tier: AIModelOption["tier"],
+  capabilities: string[] = ["text", "streaming"]
+): AIModelOption | null {
+  if (!id || !displayName || contextLimit <= 0 || outputLimit <= 0) {
+    return null;
+  }
+  return {
+    id,
+    displayName,
+    provider,
+    contextLimit,
+    outputLimit,
+    capabilities,
+    availability: "active",
+    tier,
+  };
+}
+
+async function getGoogleModels(apiKey: string): Promise<AIModelOption[]> {
+  const json = await fetchJSON(
+    `https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${encodeURIComponent(apiKey)}`
+  );
+  if (!isRecord(json)) return [];
+
+  return arrayFrom(json.models)
+    .filter((entry): entry is Record<string, unknown> => isRecord(entry))
+    .filter((entry) =>
+      arrayFrom(entry.supportedGenerationMethods).includes("generateContent")
+    )
+    .map((entry) => {
+      const id = asString(entry.baseModelId) || asString(entry.name).replace(/^models\//, "");
+      const capabilities = ["text", "streaming"];
+      if (arrayFrom(entry.supportedGenerationMethods).includes("embedContent")) {
+        capabilities.push("embeddings");
+      }
+      return createOption(
+        id,
+        asString(entry.displayName) || id,
+        "google",
+        asNumber(entry.inputTokenLimit),
+        asNumber(entry.outputTokenLimit),
+        "free",
+        capabilities
+      );
+    })
+    .filter((entry): entry is AIModelOption => entry !== null);
+}
+
+async function getOpenAIModels(
+  apiKey: string,
+  directory: OpenRouterEntry[]
+): Promise<AIModelOption[]> {
+  const json = await fetchJSON("https://api.openai.com/v1/models", {
+    Authorization: `Bearer ${apiKey}`,
+  });
+  if (!isRecord(json)) return [];
+
+  const metadata = new Map(
+    directory
+      .filter((entry) => entry.id.startsWith("openai/"))
+      .map((entry) => [entry.id.slice("openai/".length), entry])
+  );
+
+  return arrayFrom(json.data)
+    .filter((entry): entry is Record<string, unknown> => isRecord(entry))
+    .map((entry) => {
+      const id = asString(entry.id);
+      const model = metadata.get(id);
+      if (!model) return null;
+      const capabilities = ["text", "streaming"];
+      if (model.architecture.input_modalities.includes("image")) {
+        capabilities.push("vision");
+      }
+      return createOption(
+        id,
+        model.name.replace(/^OpenAI:\s*/i, ""),
+        "openai",
+        model.context_length,
+        model.top_provider?.max_completion_tokens || 0,
+        "paid",
+        capabilities
+      );
+    })
+    .filter((entry): entry is AIModelOption => entry !== null);
+}
+
+async function getAnthropicModels(apiKey: string): Promise<AIModelOption[]> {
+  const json = await fetchJSON(
+    "https://api.anthropic.com/v1/models?limit=1000&lifecycle=active",
+    {
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+    }
+  );
+  if (!isRecord(json)) return [];
+
+  return arrayFrom(json.data)
+    .filter((entry): entry is Record<string, unknown> => isRecord(entry))
+    .filter((entry) => entry.lifecycle === undefined || entry.lifecycle === "active")
+    .map((entry) => {
+      const id = asString(entry.id);
+      const capabilities = ["text", "streaming"];
+      const modelCapabilities = isRecord(entry.capabilities)
+        ? entry.capabilities
+        : {};
+      const imageInput = isRecord(modelCapabilities.image_input)
+        ? modelCapabilities.image_input
+        : {};
+      if (imageInput.supported === true) capabilities.push("vision");
+      return createOption(
+        id,
+        asString(entry.display_name) || id,
+        "anthropic",
+        asNumber(entry.max_input_tokens),
+        asNumber(entry.max_tokens),
+        "paid",
+        capabilities
+      );
+    })
+    .filter((entry): entry is AIModelOption => entry !== null);
+}
+
+async function getGroqModels(apiKey: string): Promise<AIModelOption[]> {
+  const json = await fetchJSON("https://api.groq.com/openai/v1/models", {
+    Authorization: `Bearer ${apiKey}`,
+  });
+  if (!isRecord(json)) return [];
+
+  return arrayFrom(json.data)
+    .filter((entry): entry is Record<string, unknown> => isRecord(entry))
+    .filter((entry) => entry.active === undefined || entry.active === true)
+    .map((entry) => {
+      const id = asString(entry.id);
+      const outputLimit =
+        asNumber(entry.max_completion_tokens) ||
+        asNumber(entry.max_output_tokens);
+      return createOption(
+        id,
+        id,
+        "groq",
+        asNumber(entry.context_window),
+        outputLimit,
+        "free"
+      );
+    })
+    .filter((entry): entry is AIModelOption => entry !== null);
+}
+
+async function getOpenRouterModels(): Promise<AIModelOption[]> {
+  const directory = await fetchOpenRouterDirectory();
+  return directory
+    .filter(
+      (entry) =>
+        entry.architecture.input_modalities.includes("text") &&
+        entry.architecture.output_modalities.includes("text") &&
+        (!entry.expiration_date ||
+          new Date(entry.expiration_date).getTime() > Date.now())
+    )
+    .map((entry) => {
+      const capabilities = ["text", "streaming"];
+      if (entry.architecture.input_modalities.includes("image")) {
+        capabilities.push("vision");
+      }
+      return createOption(
+        entry.id,
+        entry.name,
+        "openrouter",
+        entry.context_length,
+        entry.top_provider?.max_completion_tokens || 0,
+        Number(entry.pricing.prompt) === 0 &&
+          Number(entry.pricing.completion) === 0
+          ? "free"
+          : "paid",
+        capabilities
+      );
+    })
+    .filter((entry): entry is AIModelOption => entry !== null)
+    .sort((a, b) => {
+      const aFree = a.tier === "free" ? 0 : 1;
+      const bFree = b.tier === "free" ? 0 : 1;
+      return aFree - bFree || a.displayName.localeCompare(b.displayName);
+    })
+    .slice(0, 100);
+}
+
+async function getProviderModels(
+  provider: AIProvider,
+  apiKey: string
+): Promise<AIModelOption[]> {
+  if (provider === "google") return getGoogleModels(apiKey);
+  if (provider === "openai") {
+    const directory = await fetchOpenRouterDirectory();
+    return getOpenAIModels(apiKey, directory);
+  }
+  if (provider === "anthropic") return getAnthropicModels(apiKey);
+  if (provider === "groq") return getGroqModels(apiKey);
+  return getOpenRouterModels();
+}
+
+export async function getAIModelCatalog(
+  settings: StoredAISettings
+): Promise<ModelListResult> {
+  const availableProviders = providers.filter(
+    (provider) => getProviderKey(settings, provider)
+  );
+  const outcomes = await Promise.all(
+    availableProviders.map(async (provider) => {
+      try {
+        const apiKey = getProviderKey(settings, provider);
+        if (!apiKey) return { provider, models: [] as AIModelOption[] };
+        const models = await getProviderModels(provider, apiKey);
+        return { provider, models };
+      } catch {
+        return {
+          provider,
+          models: [] as AIModelOption[],
+          error: "Daftar model tidak dapat dimuat. Periksa koneksi dan API key.",
+        };
+      }
+    })
+  );
+
+  const models = outcomes.flatMap((outcome) => outcome.models);
+  const errors: ModelListResult["errors"] = {};
+  for (const outcome of outcomes) {
+    if ("error" in outcome) errors[outcome.provider] = outcome.error;
+  }
+  return {
+    models: models.sort(
+      (a, b) =>
+        providers.indexOf(a.provider) - providers.indexOf(b.provider) ||
+        a.displayName.localeCompare(b.displayName)
+    ),
+    errors,
+  };
+}
+
+export async function testProviderConnection(
+  provider: AIProvider,
+  settings: StoredAISettings
+): Promise<number> {
+  const key = getProviderKey(settings, provider);
+  if (!key) throw new Error("API key provider ini belum dikonfigurasi.");
+  const models = await getProviderModels(provider, key);
+  if (models.length === 0) {
+    throw new Error("Koneksi berhasil, tetapi tidak ada model chat yang aktif.");
+  }
+  return models.length;
+}
+
+export function getDefaultModelOption(
+  models: AIModelOption[],
+  configuredModelId?: string | null
+): AIModelOption | null {
+  if (configuredModelId) {
+    const configuredModel = models.find(
+      (model) => model.id === configuredModelId
+    );
+    if (configuredModel) return configuredModel;
+  }
+
+  const environmentModelId = process.env.AI_MODEL;
+  if (environmentModelId) {
+    const environmentModel = models.find(
+      (model) => model.id === environmentModelId
+    );
+    if (environmentModel) return environmentModel;
+  }
+
+  return (
+    models.find(
+      (model) =>
+        model.provider === "google" &&
+        /gemini.*flash/i.test(`${model.id} ${model.displayName}`)
+    ) ||
+    models.find((model) => model.provider === "google") ||
+    models[0] ||
+    null
+  );
+}

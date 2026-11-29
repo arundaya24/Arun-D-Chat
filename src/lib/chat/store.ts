@@ -5,6 +5,17 @@ import { ChatMessage, ChatSession } from "@/types";
 declare global {
   var __local_conversations: ChatSession[] | undefined;
   var __local_messages: ChatMessage[] | undefined;
+  var __local_model_preferences:
+    | Record<
+        string,
+        {
+          modelId: string | null;
+          promptTokens: number | null;
+          contextLimit: number | null;
+          usageModelId: string | null;
+        }
+      >
+    | undefined;
 }
 
 const DATA_DIR = path.join(process.cwd(), ".data");
@@ -17,6 +28,7 @@ function ensureStorageLoaded() {
 
   globalThis.__local_conversations = [];
   globalThis.__local_messages = [];
+  globalThis.__local_model_preferences = {};
 
   try {
     if (fs.existsSync(DATA_FILE)) {
@@ -32,6 +44,13 @@ function ensureStorageLoaded() {
         globalThis.__local_messages = parsed.messages.filter(
           (m: any) => convIds.has(m.conversation_id) || convIds.has(m.chat_id)
         );
+      }
+      if (
+        parsed.modelPreferences &&
+        typeof parsed.modelPreferences === "object" &&
+        !Array.isArray(parsed.modelPreferences)
+      ) {
+        globalThis.__local_model_preferences = parsed.modelPreferences;
       }
     }
   } catch (err) {
@@ -49,6 +68,7 @@ function persistStorage() {
       {
         conversations: globalThis.__local_conversations || [],
         messages: globalThis.__local_messages || [],
+        modelPreferences: globalThis.__local_model_preferences || {},
       },
       null,
       2
@@ -58,6 +78,28 @@ function persistStorage() {
 }
 
 export const localChatsStore = {
+  getModelPreference(conversationId: string) {
+    ensureStorageLoaded();
+    return globalThis.__local_model_preferences?.[conversationId] || null;
+  },
+
+  setModelPreference(
+    conversationId: string,
+    preference: {
+      modelId: string | null;
+      promptTokens: number | null;
+      contextLimit: number | null;
+      usageModelId: string | null;
+    }
+  ) {
+    ensureStorageLoaded();
+    if (!globalThis.__local_model_preferences) {
+      globalThis.__local_model_preferences = {};
+    }
+    globalThis.__local_model_preferences[conversationId] = preference;
+    persistStorage();
+  },
+
   getConversations(userId: string = "user_default_01"): ChatSession[] {
     ensureStorageLoaded();
     const list = globalThis.__local_conversations || [];
@@ -133,6 +175,9 @@ export const localChatsStore = {
       globalThis.__local_messages = globalThis.__local_messages.filter(
         (m) => m.conversation_id !== id && m.chat_id !== id
       );
+    }
+    if (globalThis.__local_model_preferences) {
+      delete globalThis.__local_model_preferences[id];
     }
     persistStorage();
     return true;

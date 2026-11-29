@@ -28,7 +28,38 @@ export interface MemoryItem {
   created_at: string;
 }
 
-export type AIProvider = "google" | "openai";
+export type AIProvider =
+  | "google"
+  | "openai"
+  | "anthropic"
+  | "groq"
+  | "openrouter";
+
+export type ModelTier = "free" | "paid";
+
+export interface AIModelOption {
+  id: string;
+  displayName: string;
+  provider: AIProvider;
+  contextLimit: number;
+  outputLimit: number;
+  capabilities: string[];
+  availability: "active";
+  tier: ModelTier;
+}
+
+export interface ContextUsage {
+  promptTokens: number;
+  contextLimit: number;
+  modelId: string;
+}
+
+export interface ChatModelPreference {
+  modelId: string | null;
+  promptTokens: number | null;
+  contextLimit: number | null;
+  usageModelId: string | null;
+}
 
 export type AccentColor = "green" | "red" | "yellow";
 
