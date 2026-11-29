@@ -961,7 +961,6 @@ function ChatWorkspace() {
               selectedModelId={selectedModelId}
               onModelChange={handleModelChange}
               contextUsage={contextUsage}
-              hasConversation={messages.length > 0}
               modelNotice={modelNotice}
             />
           </footer>

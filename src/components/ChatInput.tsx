@@ -1,8 +1,23 @@
 "use client";
 
 import React, { useRef, useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, Sparkles, Square } from "lucide-react";
-import { AIModelOption, AIProvider, ContextUsage } from "@/types";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Search,
+  Sparkles,
+  Square,
+} from "lucide-react";
+import {
+  AIModelOption,
+  AIProvider,
+  AIProviderStatus,
+  ContextUsage,
+} from "@/types";
 import { useLanguage } from "./LanguageProvider";
 
 interface ChatInputProps {
@@ -14,10 +29,10 @@ interface ChatInputProps {
   showScrollToLatest: boolean;
   onScrollToLatest: () => void;
   models: AIModelOption[];
+  providerStatuses: AIProviderStatus[];
   selectedModelId: string | null;
   onModelChange: (modelId: string) => void;
   contextUsage: ContextUsage | null;
-  hasConversation: boolean;
   modelNotice: string | null;
 }
 
@@ -38,25 +53,36 @@ export function ChatInput({
   showScrollToLatest,
   onScrollToLatest,
   models,
+  providerStatuses,
   selectedModelId,
   onModelChange,
   contextUsage,
-  hasConversation,
   modelNotice,
 }: ChatInputProps) {
   const { t } = useLanguage();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const selectorRef = useRef<HTMLDivElement>(null);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+  const [selectedProvider, setSelectedProvider] = useState<AIProvider | null>(
+    null
+  );
+  const [modelSearch, setModelSearch] = useState("");
   const hasContent = Boolean(input.trim());
   const selectedModel = models.find((model) => model.id === selectedModelId);
-  const groupedModels = useMemo(() => {
-    const groups = new Map<AIProvider, AIModelOption[]>();
-    for (const model of models) {
-      groups.set(model.provider, [...(groups.get(model.provider) || []), model]);
-    }
-    return groups;
-  }, [models]);
+  const providerModels = useMemo(
+    () =>
+      models
+        .filter((model) => model.provider === selectedProvider)
+        .filter((model) => {
+          const query = modelSearch.trim().toLocaleLowerCase();
+          return (
+            !query ||
+            model.displayName.toLocaleLowerCase().includes(query) ||
+            model.id.toLocaleLowerCase().includes(query)
+          );
+        }),
+    [models, modelSearch, selectedProvider]
+  );
 
   useEffect(() => {
     if (!isModelMenuOpen) return;
@@ -66,10 +92,18 @@ export function ChatInput({
         !selectorRef.current?.contains(event.target)
       ) {
         setIsModelMenuOpen(false);
+        setSelectedProvider(null);
+        setModelSearch("");
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setIsModelMenuOpen(false);
+      if (event.key !== "Escape") return;
+      if (selectedProvider) {
+        setSelectedProvider(null);
+        setModelSearch("");
+      } else {
+        setIsModelMenuOpen(false);
+      }
     };
     document.addEventListener("pointerdown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
@@ -77,7 +111,7 @@ export function ChatInput({
       document.removeEventListener("pointerdown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isModelMenuOpen]);
+  }, [isModelMenuOpen, selectedProvider]);
 
   useEffect(() => {
     if (textareaRef.current) {
@@ -134,81 +168,176 @@ export function ChatInput({
                 type="button"
                 className="model-selector-trigger"
                 aria-label={t("modelSelector")}
-                aria-haspopup="listbox"
+                aria-haspopup="dialog"
                 aria-expanded={isModelMenuOpen}
-                onClick={() => setIsModelMenuOpen((open) => !open)}
-                disabled={models.length === 0}
+                onClick={() => {
+                  if (isModelMenuOpen) {
+                    setIsModelMenuOpen(false);
+                    setSelectedProvider(null);
+                    setModelSearch("");
+                  } else {
+                    setSelectedProvider(null);
+                    setModelSearch("");
+                    setIsModelMenuOpen(true);
+                  }
+                }}
+                disabled={providerStatuses.length === 0}
               >
                 <Sparkles size={14} aria-hidden="true" />
                 <span>{selectedModel?.displayName || t("chooseModel")}</span>
                 <ChevronDown size={13} aria-hidden="true" />
               </button>
               {isModelMenuOpen && (
-                <div className="model-selector-menu" role="listbox">
-                  {models.length === 0 ? (
-                    <p className="model-selector-empty">
-                      {t("noModelsAvailable")}
-                    </p>
-                  ) : (
-                    Array.from(groupedModels.entries()).map(
-                      ([provider, options]) => (
-                        <div className="model-provider-group" key={provider}>
-                          <div className="model-provider-heading">
-                            <span className={`provider-mark provider-${provider}`}>
-                              {providerNames[provider].slice(0, 1)}
-                            </span>
-                            {providerNames[provider]}
-                          </div>
-                          {options.map((model) => {
-                            const isSelected = model.id === selectedModelId;
-                            return (
-                              <button
-                                type="button"
-                                role="option"
-                                aria-selected={isSelected}
-                                key={`${model.provider}:${model.id}`}
-                                className="model-option"
-                                onClick={() => {
-                                  onModelChange(model.id);
-                                  setIsModelMenuOpen(false);
-                                }}
-                              >
-                                <span className="model-option-copy">
-                                  <span>{model.displayName}</span>
-                                  <small>
-                                    {model.contextLimit.toLocaleString()}{" "}
-                                    {t("contextTokens")}
-                                  </small>
-                                </span>
-                                <span
-                                  className={`model-tier is-${model.tier}`}
-                                  title={
-                                    model.tier === "free"
-                                      ? t("modelFreeHint")
-                                      : undefined
-                                  }
-                                >
-                                  {model.tier === "free"
-                                    ? t("modelFree")
-                                    : t("modelPaid")}
-                                </span>
-                                {isSelected && <Check size={14} />}
-                              </button>
-                            );
-                          })}
+                <div
+                  className="model-selector-menu"
+                  role="dialog"
+                  aria-label={t("modelSelector")}
+                >
+                  <ContextUsageSummary
+                    selectedModel={selectedModel}
+                    contextUsage={contextUsage}
+                  />
+                  <div className="model-selector-content">
+                    {selectedProvider ? (
+                      <>
+                        <div className="model-selector-level-header">
+                          <button
+                            type="button"
+                            className="model-selector-back"
+                            onClick={() => {
+                              setSelectedProvider(null);
+                              setModelSearch("");
+                            }}
+                          >
+                            <ArrowLeft size={14} aria-hidden="true" />
+                            {t("back")}
+                          </button>
+                          <span
+                            className={`provider-mark provider-${selectedProvider}`}
+                            aria-hidden="true"
+                          >
+                            {providerNames[selectedProvider].slice(0, 1)}
+                          </span>
+                          <strong>{providerNames[selectedProvider]}</strong>
                         </div>
-                      )
-                    )
-                  )}
+                        {models.filter(
+                          (model) => model.provider === selectedProvider
+                        ).length > 8 && (
+                          <label className="model-selector-search">
+                            <Search size={14} aria-hidden="true" />
+                            <input
+                              type="search"
+                              value={modelSearch}
+                              onChange={(event) =>
+                                setModelSearch(event.target.value)
+                              }
+                              placeholder={t("searchModels")}
+                              aria-label={t("searchModels")}
+                            />
+                          </label>
+                        )}
+                        {providerModels.length === 0 ? (
+                          <p className="model-selector-empty">
+                            {models.some(
+                              (model) => model.provider === selectedProvider
+                            )
+                              ? t("noMatchingModels")
+                              : t("noModelsForProvider")}
+                          </p>
+                        ) : (
+                          <div
+                            className="model-selector-model-list"
+                            role="listbox"
+                            aria-label={providerNames[selectedProvider]}
+                          >
+                            {providerModels.map((model) => {
+                              const isSelected = model.id === selectedModelId;
+                              return (
+                                <button
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  key={`${model.provider}:${model.id}`}
+                                  className="model-option"
+                                  onClick={() => {
+                                    onModelChange(model.id);
+                                    setIsModelMenuOpen(false);
+                                    setSelectedProvider(null);
+                                    setModelSearch("");
+                                  }}
+                                >
+                                  <span className="model-option-copy">
+                                    <span>{model.displayName}</span>
+                                    <small>
+                                      {model.contextLimit.toLocaleString()}{" "}
+                                      {t("contextTokens")}
+                                    </small>
+                                  </span>
+                                  <span
+                                    className={`model-tier is-${model.tier}`}
+                                    title={
+                                      model.tier === "free"
+                                        ? t("modelFreeHint")
+                                        : undefined
+                                    }
+                                  >
+                                    {model.tier === "free"
+                                      ? t("modelFree")
+                                      : t("modelPaid")}
+                                  </span>
+                                  {isSelected && <Check size={14} />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div
+                        className="model-provider-list"
+                        aria-label={t("aiProviders")}
+                      >
+                        {providerStatuses.map((status) => (
+                          <button
+                            type="button"
+                            className="model-provider-row"
+                            key={status.provider}
+                            disabled={!status.configured}
+                            onClick={() => {
+                              setSelectedProvider(status.provider);
+                              setModelSearch("");
+                            }}
+                          >
+                            <span
+                              className={`provider-mark provider-${status.provider}`}
+                              aria-hidden="true"
+                            >
+                              {providerNames[status.provider].slice(0, 1)}
+                            </span>
+                            <span className="model-provider-copy">
+                              <strong>{providerNames[status.provider]}</strong>
+                              <small>
+                                {status.configured
+                                  ? `${status.modelCount} ${t("availableModels")}`
+                                  : t("notConfigured")}
+                              </small>
+                            </span>
+                            <span
+                              className={`model-provider-status${status.configured ? " is-configured" : ""}`}
+                            >
+                              {status.configured
+                                ? t("keyConfigured")
+                                : t("notConfigured")}
+                            </span>
+                            <ChevronRight size={14} aria-hidden="true" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
-
-            <ContextUsageMeter
-              selectedModel={selectedModel}
-              contextUsage={contextUsage}
-              hasConversation={hasConversation}
-            />
           </div>
 
           <span className="composer-keyboard-hint">{t("newLineHint")}</span>
@@ -255,65 +384,66 @@ export function ChatInput({
   );
 }
 
-function ContextUsageMeter({
+function ContextUsageSummary({
   selectedModel,
   contextUsage,
-  hasConversation,
 }: {
   selectedModel: AIModelOption | undefined;
   contextUsage: ContextUsage | null;
-  hasConversation: boolean;
 }) {
   const { t } = useLanguage();
-  const usageMatchesModel =
-    Boolean(contextUsage) && contextUsage?.modelId === selectedModel?.id;
-  const contextLimit = usageMatchesModel
-    ? contextUsage?.contextLimit || 0
-    : selectedModel?.contextLimit || 0;
-  const usedTokens = usageMatchesModel
-    ? contextUsage?.usedTokens || 0
+  const usedTokens = contextUsage?.usedTokens ?? 0;
+  const contextLimit = contextUsage?.contextLimit ?? 0;
+  const isMeasured = Boolean(
+    selectedModel &&
+      contextUsage &&
+      contextUsage.modelId === selectedModel.id &&
+      Number.isSafeInteger(usedTokens) &&
+      usedTokens >= 0 &&
+      Number.isSafeInteger(contextLimit) &&
+      contextLimit > 0 &&
+      Number.isSafeInteger(selectedModel.contextLimit) &&
+      selectedModel.contextLimit > 0
+  );
+  const usedPercent = isMeasured
+    ? Math.min(100, Math.round((usedTokens / contextLimit) * 100))
     : 0;
-  const isMeasured = Boolean(selectedModel) && (!hasConversation || usageMatchesModel);
-  const remainingTokens = Math.max(0, contextLimit - usedTokens);
-  const remainingPercent =
-    contextLimit > 0
-      ? Math.round((remainingTokens / contextLimit) * 100)
-      : 0;
 
   return (
     <div
-      className={`context-usage${isMeasured ? "" : " is-unmeasured"}`}
-      title={
-        isMeasured
-          ? `${remainingTokens.toLocaleString()} / ${contextLimit.toLocaleString()} ${t("contextTokens")}`
-          : t("contextNotMeasured")
-      }
-      aria-label={
-        isMeasured
-          ? `${t("contextRemaining")}: ${remainingPercent}%`
-          : t("contextNotMeasured")
-      }
+      className={`model-context-usage${isMeasured ? "" : " is-unmeasured"}`}
+      aria-label={t("contextUsage")}
+      aria-live="polite"
     >
-      <div className="context-usage-label">
-        <span>{t("contextRemaining")}</span>
-        <span>
-          {isMeasured
-            ? `${remainingPercent}% · ${remainingTokens.toLocaleString()}`
-            : "—"}
-        </span>
+      <div className="model-context-usage-heading">
+        <strong>{t("contextUsage")}</strong>
+        {isMeasured ? (
+          <span>
+            {usedTokens.toLocaleString()} / {contextLimit.toLocaleString()}{" "}
+            {t("contextTokens")}
+          </span>
+        ) : (
+          <span>{t("usageNotAvailable")}</span>
+        )}
       </div>
-      <div
-        className="context-usage-track"
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={isMeasured ? remainingPercent : 0}
-      >
-        <span
-          className="context-usage-fill"
-          style={{ width: `${isMeasured ? remainingPercent : 0}%` }}
-        />
-      </div>
+      {isMeasured && (
+        <div className="model-context-usage-meter">
+          <div
+            className="model-context-usage-track"
+            role="progressbar"
+            aria-label={t("contextUsage")}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={usedPercent}
+          >
+            <span
+              className="model-context-usage-fill"
+              style={{ width: `${usedPercent}%` }}
+            />
+          </div>
+          <span>{usedPercent}%</span>
+        </div>
+      )}
     </div>
   );
 }
