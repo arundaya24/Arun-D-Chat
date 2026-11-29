@@ -134,7 +134,15 @@ function createOption(
   tier: AIModelOption["tier"],
   capabilities: string[] = ["text", "streaming"]
 ): AIModelOption | null {
-  if (!id || !displayName || contextLimit <= 0 || outputLimit <= 0) {
+  if (
+    !id ||
+    id.length > 256 ||
+    /[\u0000-\u001f\u007f]/.test(id) ||
+    !displayName ||
+    displayName.length > 160 ||
+    contextLimit <= 0 ||
+    outputLimit <= 0
+  ) {
     return null;
   }
   return {

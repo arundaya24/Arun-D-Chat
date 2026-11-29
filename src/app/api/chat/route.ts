@@ -80,8 +80,14 @@ function streamResponseHeaders(
     "X-Vercel-AI-Data-Stream": "v1",
     "x-arun-model-id": model.id,
   });
-  if (fallbackFrom) headers.set("x-arun-fallback-from", fallbackFrom);
+  if (fallbackFrom && isSafeHeaderValue(fallbackFrom)) {
+    headers.set("x-arun-fallback-from", fallbackFrom);
+  }
   return headers;
+}
+
+function isSafeHeaderValue(value: string): boolean {
+  return value.length <= 256 && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
 type ChatStreamPart = TextStreamPart<
@@ -374,11 +380,15 @@ export async function POST(req: Request) {
                 generateFastTitle(userPrompt)
               );
             }
+            const promptTokens =
+              Number.isFinite(usage.promptTokens) && usage.promptTokens > 0
+                ? usage.promptTokens
+                : null;
             await saveConversationModelPreference(effectiveChatId, {
               modelId: model.id,
-              promptTokens: usage.promptTokens,
-              contextLimit: model.contextLimit,
-              usageModelId: model.id,
+              promptTokens,
+              contextLimit: promptTokens === null ? null : model.contextLimit,
+              usageModelId: promptTokens === null ? null : model.id,
             });
           } catch (databaseError) {
             console.error(
@@ -396,7 +406,12 @@ export async function POST(req: Request) {
             validText,
             userId,
             createChatModel(model, getProviderKey(settings, model.provider) || "")
-          ).catch(() => {});
+          ).catch((error) =>
+            console.warn(
+              "Gagal menjalankan ekstraksi memori:",
+              error instanceof Error ? error.message : "kesalahan tidak diketahui"
+            )
+          );
         }
       };
 

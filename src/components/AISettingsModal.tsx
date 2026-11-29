@@ -445,6 +445,8 @@ export function AISettingsModal({
                 setSettings(null);
                 setModels([]);
                 setApiKeys({});
+                setVisibleKeys({});
+                setConnectionResults({});
               }}
             >
               <LockKeyhole size={14} />

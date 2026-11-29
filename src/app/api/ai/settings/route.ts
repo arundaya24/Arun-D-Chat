@@ -95,9 +95,13 @@ export async function PUT(request: Request) {
         { status: 400 }
       );
     }
-    if (apiKey.length < 10 || apiKey.length > 512) {
+    if (
+      apiKey.length < 10 ||
+      apiKey.length > 512 ||
+      /[\u0000-\u001f\u007f]/.test(apiKey)
+    ) {
       return NextResponse.json(
-        { error: "API key harus memiliki panjang 10–512 karakter." },
+        { error: "API key harus memiliki panjang 10-512 karakter." },
         { status: 400 }
       );
     }

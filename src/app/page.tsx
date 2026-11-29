@@ -216,7 +216,13 @@ function ChatWorkspace() {
           ? current
           : nextDefaultId
       );
-      setModelNotice(null);
+      const catalogError =
+        data.errors && typeof data.errors === "object"
+          ? Object.values(data.errors).find(
+              (value): value is string => typeof value === "string"
+            )
+          : undefined;
+      setModelNotice(catalogError || null);
     } catch (error) {
       console.warn("Gagal memuat katalog model AI:", error);
       setModelNotice(
@@ -584,6 +590,7 @@ function ChatWorkspace() {
     if (!prompt || isLoading || isSubmittingRef.current || isMessagesLoading) return;
 
     setErrorMessage(null);
+    setContextUsage(null);
     const clientContext = getClientSystemContext();
 
     if (activeChatId) {
@@ -669,6 +676,7 @@ function ChatWorkspace() {
 
   const handleReload = () => {
     if (isLoading || !activeChatId) return;
+    setContextUsage(null);
     reload({
       body: {
         chatId: activeChatId,
@@ -726,6 +734,7 @@ function ChatWorkspace() {
       messagesCacheRef.current.set(chatId, updatedMessages);
       setMessages(updatedMessages);
       setErrorMessage(null);
+      setContextUsage(null);
 
       void reload({
         body: {

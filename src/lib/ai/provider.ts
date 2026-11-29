@@ -2,7 +2,7 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { embed } from "ai";
-import { AIModelOption, AIProvider } from "@/types";
+import { AIModelOption } from "@/types";
 import { getProviderKey, loadAISettings } from "@/lib/ai/settings";
 
 export function createChatModel(model: AIModelOption, apiKey: string) {
