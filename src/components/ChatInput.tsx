@@ -182,6 +182,11 @@ export function ChatInput({
                                 </span>
                                 <span
                                   className={`model-tier is-${model.tier}`}
+                                  title={
+                                    model.tier === "free"
+                                      ? t("modelFreeHint")
+                                      : undefined
+                                  }
                                 >
                                   {model.tier === "free"
                                     ? t("modelFree")

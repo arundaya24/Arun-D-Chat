@@ -33,6 +33,17 @@ const providers: AIProvider[] = [
   "groq",
   "openrouter",
 ];
+const GOOGLE_FREE_TIER_MODELS = new Set([
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-3-flash-preview",
+  "gemini-3.1-flash-lite",
+  "gemini-3.1-flash-lite-preview",
+  "gemini-3.5-flash-lite",
+  "gemini-3.6-flash",
+  "gemini-3.8-flash",
+  "gemini-4-hydrogen",
+]);
 const MODEL_CACHE_TTL_MS = 60 * 1000;
 
 declare global {
@@ -184,7 +195,7 @@ async function getGoogleModels(apiKey: string): Promise<AIModelOption[]> {
         "google",
         asNumber(entry.inputTokenLimit),
         asNumber(entry.outputTokenLimit),
-        "free",
+        GOOGLE_FREE_TIER_MODELS.has(id.toLowerCase()) ? "free" : "paid",
         capabilities
       );
     })
