@@ -57,6 +57,8 @@ const translations = {
     disabled: "Nonaktif",
     contextNotMeasured: "Penggunaan konteks diukur setelah respons pertama.",
     modelFree: "Free",
+    freeModels: "Model gratis",
+    paidModels: "Model berbayar",
     modelFreeHint:
       "Tier gratis tersedia untuk model ini; kuota dan biaya dapat berbeda menurut akun/provider.",
     modelPaid: "Paid",
@@ -233,6 +235,8 @@ const translations = {
     disabled: "Disabled",
     contextNotMeasured: "Context usage is measured after the first response.",
     modelFree: "Free",
+    freeModels: "Free models",
+    paidModels: "Paid models",
     modelFreeHint:
       "A free tier is available for this model; quotas and billing vary by provider account.",
     modelPaid: "Paid",

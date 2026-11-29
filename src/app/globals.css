@@ -1734,10 +1734,8 @@ input:focus-visible {
 
 .message-stack {
   position: relative;
-  left: 50%;
-  width: min(calc(100% + 12px), 736px);
-  margin: 0;
-  transform: translateX(-50%);
+  width: min(100%, 736px);
+  margin: 0 auto;
 }
 
 .message-row {
@@ -1785,10 +1783,9 @@ input:focus-visible {
 
 .message-row.is-user .message-main {
   display: flex;
-  width: 100%;
+  flex: 1;
   flex-direction: column;
-  align-items: flex-end;
-  max-width: 100%;
+  align-items: stretch;
 }
 
 .message-author {
@@ -1797,20 +1794,6 @@ input:focus-visible {
   color: var(--color-muted);
   font-size: 11px;
   font-weight: 540;
-}
-
-.message-row.is-user .message-author {
-  position: relative;
-  width: 100%;
-  padding-right: 44px;
-  justify-content: flex-end;
-}
-
-.message-author.is-user .message-mark {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
 }
 
 .message-content.is-user {
@@ -3206,7 +3189,7 @@ html.light .suggestion-card:not(:hover) {
   }
 
   .message-row.is-user .message-main {
-    max-width: 100%;
+    min-width: 0;
   }
 }
 

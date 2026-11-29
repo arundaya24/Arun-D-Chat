@@ -222,24 +222,20 @@ export function ChatArea({
                 key={message.id ? `${message.id}` : `${activeChatId}-${index}-${message.role}`}
                 className={`message-row${isUser ? " is-user" : " is-assistant"}`}
               >
-                {!isUser && (
-                  <div className="message-mark is-assistant">
-                    <Sparkles size={15} />
-                  </div>
-                )}
+                <div
+                  className={`message-mark${isUser ? " is-user" : " is-assistant"}`}
+                  aria-hidden="true"
+                >
+                  {isUser ? <User size={15} /> : <Sparkles size={15} />}
+                </div>
 
                 <div
                   className={`message-main${
                     editingMessageIndex === index ? " is-editing" : ""
                   }`}
                 >
-                  <div className={`message-author${isUser ? " is-user" : ""}`}>
+                  <div className="message-author">
                     <span>{isUser ? displayName : "Arun-D'Chat"}</span>
-                    {isUser && (
-                      <div className="message-mark" aria-hidden="true">
-                        <User size={15} />
-                      </div>
-                    )}
                   </div>
 
                   <div

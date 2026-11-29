@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import {
+  AI_MODEL_PROVIDERS,
   getAIModelCatalog,
   getDefaultModelOption,
 } from "@/lib/ai/models";
 import {
-  AI_PROVIDERS,
   getProviderKey,
   loadAISettings,
 } from "@/lib/ai/settings";
@@ -28,7 +28,7 @@ export async function GET(request: Request) {
       catalog.models,
       settings.defaultModelId
     );
-    const providers = AI_PROVIDERS.map((provider) => ({
+    const providers = AI_MODEL_PROVIDERS.map((provider) => ({
       provider,
       configured: Boolean(getProviderKey(settings, provider)),
       modelCount: catalog.models.filter(

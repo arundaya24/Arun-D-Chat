@@ -26,10 +26,8 @@ interface OpenRouterEntry {
   expiration_date?: string | null;
 }
 
-const providers: AIProvider[] = [
+export const AI_MODEL_PROVIDERS: AIProvider[] = [
   "google",
-  "openai",
-  "anthropic",
   "groq",
   "openrouter",
 ];
@@ -375,7 +373,7 @@ export async function getAIModelCatalog(
     globalThis.__ai_provider_model_cache = new Map();
   }
 
-  const availableProviders = providers.filter(
+  const availableProviders = AI_MODEL_PROVIDERS.filter(
     (provider) => getProviderKey(settings, provider)
   );
   const outcomes = await Promise.all(
@@ -414,7 +412,8 @@ export async function getAIModelCatalog(
   return {
     models: models.sort(
       (a, b) =>
-        providers.indexOf(a.provider) - providers.indexOf(b.provider) ||
+        AI_MODEL_PROVIDERS.indexOf(a.provider) -
+          AI_MODEL_PROVIDERS.indexOf(b.provider) ||
         a.displayName.localeCompare(b.displayName)
     ),
     errors,

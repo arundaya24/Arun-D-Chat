@@ -80,7 +80,12 @@ export function ChatInput({
             model.displayName.toLocaleLowerCase().includes(query) ||
             model.id.toLocaleLowerCase().includes(query)
           );
-        }),
+        })
+        .sort(
+          (a, b) =>
+            (a.tier === "free" ? 0 : 1) - (b.tier === "free" ? 0 : 1) ||
+            a.displayName.localeCompare(b.displayName)
+        ),
     [models, modelSearch, selectedProvider]
   );
 
@@ -133,6 +138,45 @@ export function ChatInput({
       }
     }
   };
+
+  const renderModelOption = (model: AIModelOption) => {
+    const isSelected = model.id === selectedModelId;
+    return (
+      <button
+        type="button"
+        role="option"
+        aria-selected={isSelected}
+        key={`${model.provider}:${model.id}`}
+        className="model-option"
+        onClick={() => {
+          onModelChange(model.id);
+          setIsModelMenuOpen(false);
+          setSelectedProvider(null);
+          setModelSearch("");
+        }}
+      >
+        <span className="model-option-copy">
+          <span>{model.displayName}</span>
+          <small>
+            {model.contextLimit.toLocaleString()} {t("contextTokens")}
+          </small>
+        </span>
+        <span
+          className={`model-tier is-${model.tier}`}
+          title={model.tier === "free" ? t("modelFreeHint") : undefined}
+        >
+          {model.tier === "free" ? t("modelFree") : t("modelPaid")}
+        </span>
+        {isSelected && <Check size={14} />}
+      </button>
+    );
+  };
+  const freeProviderModels = providerModels.filter(
+    (model) => model.tier === "free"
+  );
+  const paidProviderModels = providerModels.filter(
+    (model) => model.tier === "paid"
+  );
 
   return (
     <div className="chat-input-wrap w-full max-w-3xl mx-auto px-4 pb-4 md:pb-6">
@@ -250,45 +294,24 @@ export function ChatInput({
                             role="listbox"
                             aria-label={providerNames[selectedProvider]}
                           >
-                            {providerModels.map((model) => {
-                              const isSelected = model.id === selectedModelId;
-                              return (
-                                <button
-                                  type="button"
-                                  role="option"
-                                  aria-selected={isSelected}
-                                  key={`${model.provider}:${model.id}`}
-                                  className="model-option"
-                                  onClick={() => {
-                                    onModelChange(model.id);
-                                    setIsModelMenuOpen(false);
-                                    setSelectedProvider(null);
-                                    setModelSearch("");
-                                  }}
+                            {freeProviderModels.length > 0 && (
+                              <>
+                                <div className="model-tier-heading">
+                                  {t("freeModels")}
+                                </div>
+                                {freeProviderModels.map(renderModelOption)}
+                              </>
+                            )}
+                            {paidProviderModels.length > 0 && (
+                              <>
+                                <div
+                                  className={`model-tier-heading${freeProviderModels.length ? " is-separated" : ""}`}
                                 >
-                                  <span className="model-option-copy">
-                                    <span>{model.displayName}</span>
-                                    <small>
-                                      {model.contextLimit.toLocaleString()}{" "}
-                                      {t("contextTokens")}
-                                    </small>
-                                  </span>
-                                  <span
-                                    className={`model-tier is-${model.tier}`}
-                                    title={
-                                      model.tier === "free"
-                                        ? t("modelFreeHint")
-                                        : undefined
-                                    }
-                                  >
-                                    {model.tier === "free"
-                                      ? t("modelFree")
-                                      : t("modelPaid")}
-                                  </span>
-                                  {isSelected && <Check size={14} />}
-                                </button>
-                              );
-                            })}
+                                  {t("paidModels")}
+                                </div>
+                                {paidProviderModels.map(renderModelOption)}
+                              </>
+                            )}
                           </div>
                         )}
                       </>
