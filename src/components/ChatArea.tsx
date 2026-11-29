@@ -311,6 +311,7 @@ export function ChatArea({
                     !isLoading &&
                     !isMessagesLoading && (
                       <div className="message-actions is-user">
+                        <CopyMessageButton content={message.content} />
                         <button
                           type="button"
                           onClick={() => {

@@ -1828,6 +1828,8 @@ input:focus-visible {
 }
 
 .message-row.is-assistant .message-content {
+  width: fit-content;
+  max-width: 100%;
   padding: 14px 18px;
   border: 1px solid color-mix(in srgb, var(--color-border) 82%, transparent);
   border-radius: 4px 16px 16px 16px;
