@@ -314,18 +314,16 @@ function ChatWorkspace() {
     } catch {}
 
     const init = async () => {
+      try {
+        localStorage.removeItem("arun_active_chat_id");
+      } catch {}
+
       await loadChats();
       await loadMemoryCount();
-      try {
-        const lastActiveId = localStorage.getItem("arun_active_chat_id");
-        if (lastActiveId) {
-          void handleSelectChat(lastActiveId);
-        }
-      } catch {}
     };
 
     init();
-  }, [loadChats, loadMemoryCount, handleSelectChat]);
+  }, [loadChats, loadMemoryCount]);
 
   const handleNewChat = useCallback(() => {
     if (isEditingMessageRef.current) return;
