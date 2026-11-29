@@ -21,7 +21,14 @@ import type {
 } from "@/types";
 import { getClientSystemContext } from "@/lib/client-context";
 import { generateFastTitle } from "@/lib/utils";
-import { Brain, ChevronRight, Menu, Settings, UserRound } from "lucide-react";
+import {
+  Brain,
+  ChevronRight,
+  Menu,
+  Settings,
+  Sparkles,
+  UserRound,
+} from "lucide-react";
 
 const ArtisanalCanvas = dynamic(
   () => import("@/components/ArtisanalCanvas").then((mod) => mod.ArtisanalCanvas),

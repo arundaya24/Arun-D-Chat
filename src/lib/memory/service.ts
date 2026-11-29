@@ -1,4 +1,4 @@
-import { generateText } from "ai";
+import { generateText, LanguageModelV1 } from "ai";
 import { getFastModel, generateEmbedding, isAIConfigured } from "@/lib/ai/provider";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase";
 import { localMemoriesStore } from "@/lib/memory/store";
@@ -207,12 +207,13 @@ export async function retrieveRelevantMemories(
 export async function extractAndSaveMemories(
   userMessage: string,
   assistantResponse: string,
-  userId: string = "user_default_01"
+  userId: string = "user_default_01",
+  modelOverride?: LanguageModelV1
 ): Promise<void> {
-  if (!isAIConfigured()) return;
+  if (!modelOverride && !isAIConfigured()) return;
 
   try {
-    const fastModel = getFastModel();
+    const fastModel = modelOverride || getFastModel();
 
     const prompt = `Analisis percakapan berikut antara Pengguna (User) dan Asisten (Assistant).
 Tentukan apakah ada fakta permanen baru, preferensi komunikasi, pengaturan kepribadian/persona AI, sapaan/kata ganti, pekerjaan, nama, profil, atau tujuan jangka panjang yang diungkapkan oleh PENGGUNA.

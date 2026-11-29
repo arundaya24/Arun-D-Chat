@@ -158,7 +158,7 @@ export function AISettingsModal({
     setMessage("");
     try {
       await request("DELETE", undefined, `?provider=${provider}`);
-      setMessage(t("keySaved"));
+      setMessage(t("keyDeleted"));
       await unlockSettings();
     } catch (error) {
       setErrorMessage(
@@ -311,7 +311,7 @@ export function AISettingsModal({
                         >
                           {t("providerApiKey")}
                           {providerStatus.keySource === "environment" && (
-                            <span>{t("keyManagedByEnvironment")}</span>
+                            <span>{t("keyEnvironmentManaged")}</span>
                           )}
                         </label>
                         {providerStatus.keySource !== "environment" && (

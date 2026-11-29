@@ -40,6 +40,21 @@ export function isAIConfigured(): boolean {
   return getEnvironmentEmbeddingProvider() !== null;
 }
 
+export function getFastModel() {
+  const provider = getEnvironmentEmbeddingProvider();
+  if (provider === "openai") {
+    const openai = createOpenAI({
+      apiKey: process.env.OPENAI_API_KEY || "",
+    });
+    return openai(process.env.AI_FAST_MODEL || "gpt-4o-mini");
+  }
+
+  const google = createGoogleGenerativeAI({
+    apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY || "",
+  });
+  return google(process.env.AI_FAST_MODEL || "gemini-2.5-flash");
+}
+
 export function getEmbeddingModel() {
   const provider = getEnvironmentEmbeddingProvider();
 

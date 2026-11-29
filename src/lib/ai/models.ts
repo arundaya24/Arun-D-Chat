@@ -355,6 +355,11 @@ export async function testProviderConnection(
 ): Promise<number> {
   const key = getProviderKey(settings, provider);
   if (!key) throw new Error("API key provider ini belum dikonfigurasi.");
+  if (provider === "openrouter") {
+    await fetchJSON("https://openrouter.ai/api/v1/auth/key", {
+      Authorization: `Bearer ${key}`,
+    });
+  }
   const models = await getProviderModels(provider, key);
   if (models.length === 0) {
     throw new Error("Koneksi berhasil, tetapi tidak ada model chat yang aktif.");
