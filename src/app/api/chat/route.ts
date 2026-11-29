@@ -76,7 +76,6 @@ function streamResponseHeaders(
   const headers = new Headers({
     "Content-Type": "text/plain; charset=utf-8",
     "Cache-Control": "no-cache, no-transform",
-    Connection: "keep-alive",
     "X-Vercel-AI-Data-Stream": "v1",
     "x-arun-model-id": model.id,
   });
