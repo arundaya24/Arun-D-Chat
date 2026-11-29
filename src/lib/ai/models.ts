@@ -167,7 +167,10 @@ async function getGoogleModels(apiKey: string): Promise<AIModelOption[]> {
   return arrayFrom(json.models)
     .filter((entry): entry is Record<string, unknown> => isRecord(entry))
     .filter((entry) =>
-      arrayFrom(entry.supportedGenerationMethods).includes("generateContent")
+      arrayFrom(entry.supportedGenerationMethods).includes("generateContent") &&
+      !/(?:\btts\b|transcrib|speech|audio|computer[\s-]*use)/i.test(
+        `${asString(entry.baseModelId)} ${asString(entry.name)} ${asString(entry.displayName)}`
+      )
     )
     .map((entry) => {
       const id = asString(entry.baseModelId) || asString(entry.name).replace(/^models\//, "");
@@ -208,7 +211,13 @@ async function getOpenAIModels(
     .map((entry) => {
       const id = asString(entry.id);
       const model = metadata.get(id);
-      if (!model) return null;
+      if (
+        !model ||
+        !model.architecture.input_modalities.includes("text") ||
+        !model.architecture.output_modalities.includes("text")
+      ) {
+        return null;
+      }
       const capabilities = ["text", "streaming"];
       if (model.architecture.input_modalities.includes("image")) {
         capabilities.push("vision");
