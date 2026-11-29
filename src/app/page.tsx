@@ -253,11 +253,11 @@ function ChatWorkspace() {
         const selected = preference.modelId || defaultModelId;
         setSelectedModelId(selected);
         setContextUsage(
-          preference.promptTokens !== null &&
+          preference.usedTokens !== null &&
             preference.contextLimit !== null &&
             preference.usageModelId
             ? {
-                promptTokens: preference.promptTokens,
+                usedTokens: preference.usedTokens,
                 contextLimit: preference.contextLimit,
                 modelId: preference.usageModelId,
               }
@@ -321,12 +321,12 @@ function ChatWorkspace() {
             if (!response.ok) throw new Error(data.error || "Gagal memuat penggunaan konteks.");
             if (
               activeChatIdRef.current === completedChatId &&
-              data.promptTokens !== null &&
+              data.usedTokens !== null &&
               data.contextLimit !== null &&
               data.usageModelId
             ) {
               setContextUsage({
-                promptTokens: data.promptTokens,
+                usedTokens: data.usedTokens,
                 contextLimit: data.contextLimit,
                 modelId: data.usageModelId,
               });

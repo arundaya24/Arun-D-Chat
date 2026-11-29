@@ -337,7 +337,7 @@ export async function POST(req: Request) {
     ) {
       await saveConversationModelPreference(effectiveChatId, {
         modelId: selectedModel.id,
-        promptTokens: null,
+        usedTokens: null,
         contextLimit: null,
         usageModelId: null,
       });
@@ -379,15 +379,18 @@ export async function POST(req: Request) {
                 generateFastTitle(userPrompt)
               );
             }
-            const promptTokens =
-              Number.isFinite(usage.promptTokens) && usage.promptTokens > 0
-                ? usage.promptTokens
+            const usedTokens =
+              Number.isFinite(usage.promptTokens) &&
+              Number.isFinite(usage.completionTokens) &&
+              usage.promptTokens >= 0 &&
+              usage.completionTokens >= 0
+                ? usage.promptTokens + usage.completionTokens
                 : null;
             await saveConversationModelPreference(effectiveChatId, {
               modelId: model.id,
-              promptTokens,
-              contextLimit: promptTokens === null ? null : model.contextLimit,
-              usageModelId: promptTokens === null ? null : model.id,
+              usedTokens,
+              contextLimit: usedTokens === null ? null : model.contextLimit,
+              usageModelId: usedTokens === null ? null : model.id,
             });
           } catch (databaseError) {
             console.error(

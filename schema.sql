@@ -37,11 +37,30 @@ CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON public.messages(chat_id, crea
 CREATE TABLE IF NOT EXISTS public.conversation_model_preferences (
     conversation_id TEXT PRIMARY KEY,
     model_id TEXT,
-    prompt_tokens INTEGER CHECK (prompt_tokens IS NULL OR prompt_tokens >= 0),
+    context_tokens INTEGER CHECK (context_tokens IS NULL OR context_tokens >= 0),
     context_limit INTEGER CHECK (context_limit IS NULL OR context_limit > 0),
     usage_model_id TEXT,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
+
+ALTER TABLE public.conversation_model_preferences
+ADD COLUMN IF NOT EXISTS context_tokens INTEGER CHECK (context_tokens IS NULL OR context_tokens >= 0);
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'conversation_model_preferences'
+          AND column_name = 'prompt_tokens'
+    ) THEN
+        EXECUTE 'UPDATE public.conversation_model_preferences
+                 SET context_tokens = prompt_tokens
+                 WHERE context_tokens IS NULL';
+    END IF;
+END;
+$$;
 
 CREATE TABLE IF NOT EXISTS public.ai_provider_settings (
     id TEXT PRIMARY KEY DEFAULT 'global',

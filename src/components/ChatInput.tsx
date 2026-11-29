@@ -265,11 +265,11 @@ function ContextUsageMeter({
   const contextLimit = usageMatchesModel
     ? contextUsage?.contextLimit || 0
     : selectedModel?.contextLimit || 0;
-  const promptTokens = usageMatchesModel
-    ? contextUsage?.promptTokens || 0
+  const usedTokens = usageMatchesModel
+    ? contextUsage?.usedTokens || 0
     : 0;
   const isMeasured = !hasConversation || usageMatchesModel;
-  const remainingTokens = Math.max(0, contextLimit - promptTokens);
+  const remainingTokens = Math.max(0, contextLimit - usedTokens);
   const remainingPercent =
     contextLimit > 0
       ? Math.round((remainingTokens / contextLimit) * 100)

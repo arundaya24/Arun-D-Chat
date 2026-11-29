@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { ChatMessage, ChatSession } from "@/types";
+import { ChatMessage, ChatModelPreference, ChatSession } from "@/types";
 
 declare global {
   var __local_conversations: ChatSession[] | undefined;
@@ -10,7 +10,7 @@ declare global {
         string,
         {
           modelId: string | null;
-          promptTokens: number | null;
+          usedTokens: number | null;
           contextLimit: number | null;
           usageModelId: string | null;
         }
@@ -80,17 +80,23 @@ function persistStorage() {
 export const localChatsStore = {
   getModelPreference(conversationId: string) {
     ensureStorageLoaded();
-    return globalThis.__local_model_preferences?.[conversationId] || null;
+    const preference = globalThis.__local_model_preferences?.[conversationId];
+    if (!preference) return null;
+    const legacyPreference = preference as typeof preference & {
+      promptTokens?: number | null;
+    };
+    return {
+      ...preference,
+      usedTokens:
+        typeof preference.usedTokens === "number"
+          ? preference.usedTokens
+          : legacyPreference.promptTokens ?? null,
+    };
   },
 
   setModelPreference(
     conversationId: string,
-    preference: {
-      modelId: string | null;
-      promptTokens: number | null;
-      contextLimit: number | null;
-      usageModelId: string | null;
-    }
+    preference: ChatModelPreference
   ) {
     ensureStorageLoaded();
     if (!globalThis.__local_model_preferences) {

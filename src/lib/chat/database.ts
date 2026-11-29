@@ -384,7 +384,7 @@ export async function persistChatAssistantMessage(
 
 const EMPTY_MODEL_PREFERENCE: ChatModelPreference = {
   modelId: null,
-  promptTokens: null,
+  usedTokens: null,
   contextLimit: null,
   usageModelId: null,
 };
@@ -397,7 +397,7 @@ export async function fetchConversationModelPreference(
     if (supabase) {
       const { data, error } = await supabase
         .from("conversation_model_preferences")
-        .select("model_id, prompt_tokens, context_limit, usage_model_id")
+        .select("model_id, context_tokens, context_limit, usage_model_id")
         .eq("conversation_id", conversationId)
         .maybeSingle();
       if (error) {
@@ -408,7 +408,7 @@ export async function fetchConversationModelPreference(
       if (data) {
         return {
           modelId: data.model_id,
-          promptTokens: data.prompt_tokens,
+          usedTokens: data.context_tokens,
           contextLimit: data.context_limit,
           usageModelId: data.usage_model_id,
         };
@@ -436,7 +436,7 @@ export async function saveConversationModelPreference(
       {
         conversation_id: conversationId,
         model_id: preference.modelId,
-        prompt_tokens: preference.promptTokens,
+        context_tokens: preference.usedTokens,
         context_limit: preference.contextLimit,
         usage_model_id: preference.usageModelId,
         updated_at: new Date().toISOString(),

@@ -61,7 +61,7 @@ export async function PUT(request: Request, { params }: RouteParams) {
 
     const preference: ChatModelPreference = {
       modelId: model.id,
-      promptTokens: null,
+      usedTokens: null,
       contextLimit: null,
       usageModelId: null,
     };

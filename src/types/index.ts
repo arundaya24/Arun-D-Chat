@@ -49,14 +49,14 @@ export interface AIModelOption {
 }
 
 export interface ContextUsage {
-  promptTokens: number;
+  usedTokens: number;
   contextLimit: number;
   modelId: string;
 }
 
 export interface ChatModelPreference {
   modelId: string | null;
-  promptTokens: number | null;
+  usedTokens: number | null;
   contextLimit: number | null;
   usageModelId: string | null;
 }
