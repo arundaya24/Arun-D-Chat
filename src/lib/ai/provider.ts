@@ -31,7 +31,10 @@ export function createChatModel(model: AIModelOption, apiKey: string) {
   return createOpenAI({ apiKey })(model.id);
 }
 
-export function getEnvironmentEmbeddingProvider(): AIProvider | null {
+export function getEnvironmentEmbeddingProvider():
+  | "google"
+  | "openai"
+  | null {
   const preferred = (process.env.AI_PROVIDER || "google").toLowerCase();
   if (preferred === "openai" && process.env.OPENAI_API_KEY) return "openai";
   if (preferred === "google" && process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
@@ -90,7 +93,10 @@ function getEmbeddingModel(provider: "google" | "openai", apiKey: string) {
   if (provider === "openai") {
     const openai = createOpenAI({ apiKey });
     const modelName = process.env.EMBEDDING_MODEL || "text-embedding-3-small";
-    return openai.textEmbeddingModel(modelName);
+    const dimensions = process.env.EMBEDDING_DIMENSIONS
+      ? parseInt(process.env.EMBEDDING_DIMENSIONS, 10)
+      : 768;
+    return openai.textEmbeddingModel(modelName, { dimensions });
   }
 
   const google = createGoogleGenerativeAI({ apiKey });
@@ -107,7 +113,7 @@ export async function generateEmbedding(text: string): Promise<number[]> {
   const providerConfig = await getEmbeddingProviderConfig();
   if (!providerConfig) {
     throw new Error(
-      "Embedding memori memerlukan GOOGLE_GENERATIVE_AI_API_KEY atau OPENAI_API_KEY di environment."
+      "Embedding memori memerlukan provider Google atau OpenAI yang dikonfigurasi."
     );
   }
   const { embedding } = await embed({

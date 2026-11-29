@@ -2,7 +2,7 @@
 
 Aplikasi web AI Chatbot full-stack berbasis Next.js 14 App Router dan TypeScript. Proyek ini dibangun dengan dukungan streaming teks real-time melalui Vercel AI SDK, penataan tata letak pesan dua arah (user di kanan, AI di kiri), serta sistem memori jangka panjang otomatis menggunakan database vektor (Supabase pgvector).
 
-Arsitektur aplikasi dirancang modular agar provider model AI dapat diganti antara Google Gemini dan OpenAI hanya melalui konfigurasi file environment tanpa merombak logika kode.
+Arsitektur model chat mendukung Google Gemini, OpenAI, Anthropic Claude, Groq, dan OpenRouter. Daftar model aktif diambil dari API katalog masing-masing provider; key tetap berada di backend.
 
 ---
 
@@ -12,7 +12,7 @@ Arsitektur aplikasi dirancang modular agar provider model AI dapat diganti antar
 - **Bahasa**: TypeScript 5
 - **Styling**: Tailwind CSS
 - **Ikon**: Lucide React
-- **AI Integration**: Vercel AI SDK (`ai`, `@ai-sdk/google`, `@ai-sdk/openai`)
+- **AI Integration**: Vercel AI SDK (`ai`, provider Google/OpenAI/Anthropic, endpoint OpenAI-compatible Groq/OpenRouter)
 - **Database & Vektor**: Supabase (PostgreSQL + pgvector)
 - **Markdown & Syntax Highlighting**: React Markdown, Remark GFM, Rehype Highlight (dimuat secara dinamis di sisi klien)
 
@@ -21,6 +21,8 @@ Arsitektur aplikasi dirancang modular agar provider model AI dapat diganti antar
 ## Fitur Utama
 
 - **Streaming Respon Real-Time**: Respon teks mengalir bertahap menggunakan protokol data stream dari Vercel AI SDK.
+- **Multi-Model & Multi-Provider**: Selector model per percakapan, katalog model aktif, indikator context window berdasarkan token usage provider, dan fallback satu kali sebelum token pertama dikirim.
+- **Credential Backend Terenkripsi**: Key provider yang dimasukkan di Settings dienkripsi dengan AES-256-GCM sebelum disimpan.
 - **Tata Letak Percakapan Asimetris**: Pesan pengguna berada di sisi kanan dengan bubble yang menyesuaikan panjang teks, sedangkan respon AI berada di sisi kiri dengan ruang baca penuh.
 - **Memori Jangka Panjang Otomatis (Self-Learning)**: Setiap putaran percakapan dianalisis oleh model ringan di latar belakang (*background task*). Fakta penting atau preferensi pengguna diekstraksi, dibuat representasi vektornya, dan disimpan ke database vektor setelah melalui proses deduplikasi.
 - **Kesadaran Temporal & Sistem Real-Time**: Akses dinamis ke zona waktu lokal pengguna (misal: `Asia/Jakarta`), nama hari saat ini (Senin - Minggu), tanggal & jam lokal presisi, serta identifikasi sistem operasi perangkat. AI memiliki kesadaran waktu nyata tanpa batas cutoff pengetahuan.
@@ -28,7 +30,7 @@ Arsitektur aplikasi dirancang modular agar provider model AI dapat diganti antar
 - **System Prompt Anti-Halusinasi**: Instruksi sistem dikonfigurasi agar AI memberikan jawaban yang logis, objektif, terstruktur, langsung ke inti permasalahan, dan mengakui batasan jika informasi tidak pasti.
 - **Sidebar Riwayat Percakapan**: Navigasi riwayat chat dengan dukungan pembuatan sesi baru, penghapusan sesi, dan penamaan judul chat otomatis dari pesan pertama.
 - **Modal Kelola Memori**: Antarmuka untuk melihat daftar fakta yang tersimpan di database vektor, menyaring berdasarkan kategori, menambahkan memori manual, atau menghapus data yang tidak lagi relevan.
-- **Graceful Fallback**: Jika kredensial Supabase belum diisi, aplikasi tetap dapat berjalan secara lokal tanpa crash. Sesi chat dan balasan AI tetap berfungsi normal.
+- **Graceful Storage Fallback**: Tanpa Supabase, sesi chat dan preferensi model disimpan lokal; pengaturan provider disimpan sebagai file terenkripsi.
 - **Proteksi Rate Limiting**: Pembatasan frekuensi permintaan berbasis alamat IP pada endpoint backend untuk menghindari pemakaian kuota API yang berlebihan.
 
 ---
@@ -109,23 +111,37 @@ cp .env.example .env.local
 Buka file `.env.local` dan sesuaikan nilainya:
 
 ```env
-# Provider pilihan: 'google' (default) atau 'openai'
+# Provider lama untuk embedding: 'google' (default) atau 'openai'
 AI_PROVIDER=google
 
 # Konfigurasi Google Gemini
 # Dapatkan API key di https://aistudio.google.com/app/apikey
 GOOGLE_GENERATIVE_AI_API_KEY=masukkan_api_key_gemini_anda
-AI_MODEL=gemini-3.5-flash-lite
-AI_FAST_MODEL=gemini-3.1-flash-lite
+AI_MODEL=gemini-2.5-flash
+AI_FAST_MODEL=gemini-2.5-flash
 EMBEDDING_MODEL=gemini-embedding-001
 EMBEDDING_DIMENSIONS=768
 
-# Konfigurasi OpenAI (opsional, jika menggunakan AI_PROVIDER=openai)
+# Konfigurasi OpenAI (opsional, juga dapat dikelola dari Settings)
 # OPENAI_API_KEY=masukkan_api_key_openai_anda
-# AI_MODEL=gpt-4o
+# AI_MODEL=gpt-4.1
 # AI_FAST_MODEL=gpt-4o-mini
 # EMBEDDING_MODEL=text-embedding-3-small
-# EMBEDDING_DIMENSIONS=1536
+# EMBEDDING_DIMENSIONS=768
+
+# API key Anthropic, Groq, dan OpenRouter dapat dikelola dari Settings,
+# atau ditentukan melalui environment server:
+# ANTHROPIC_API_KEY=
+# GROQ_API_KEY=
+# OPENROUTER_API_KEY=
+
+# Wajib untuk mengelola key provider melalui Settings.
+# Buat password admin panjang dan secret enkripsi 32-byte unik.
+AI_SETTINGS_PASSWORD=gunakan_password_admin_yang_panjang_dan_rahasia
+AI_SETTINGS_ENCRYPTION_KEY=64_karakter_hex_dari_randomBytes_32
+
+# Opsional, untuk header referer OpenRouter saat production.
+# NEXT_PUBLIC_APP_URL=https://chat.example.com
 
 # Konfigurasi Database Supabase (diambil dari menu Project Settings > API)
 NEXT_PUBLIC_SUPABASE_URL=https://id-proyek-anda.supabase.co
@@ -144,11 +160,19 @@ Jika Anda menghubungkan Supabase untuk fitur memori dan riwayat percakapan:
 1. Buka dashboard proyek Anda di Supabase.
 2. Masuk ke menu **SQL Editor**.
 3. Buka file `schema.sql` pada repositori ini, salin seluruh isinya, lalu jalankan query tersebut.
-4. Skema akan mengaktifkan ekstensi `vector`, tabel `chats`, `messages`, `memories` (dimensi vektor 768), indeks HNSW, serta fungsi pencarian RAG `match_memories`.
+4. Skema akan mengaktifkan ekstensi `vector`, tabel `chats`, `messages`, `memories` (dimensi vektor 768), tabel preferensi model dan tabel credential provider terenkripsi, indeks HNSW, serta fungsi pencarian RAG `match_memories`.
 
 *Catatan dimensi vektor:*
 - Default implementasi Google Gemini pada proyek ini menggunakan dimensi 768 (`outputDimensionality: 768`), sinkron dengan `schema.sql`.
-- Jika beralih ke OpenAI (`text-embedding-3-small`), ubah tipe kolom `embedding` pada `schema.sql` menjadi `vector(1536)` dan sesuaikan parameter fungsi `match_memories`.
+- Embedding OpenAI `text-embedding-3-small` dikonfigurasi ke 768 dimensi secara default agar cocok dengan skema. Jika mengubah `EMBEDDING_DIMENSIONS`, samakan dimensi kolom dan fungsi `match_memories`.
+
+### Keamanan Credential Provider
+
+- `AI_SETTINGS_PASSWORD` melindungi API Settings. Aplikasi belum memiliki autentikasi pengguna; untuk deployment publik, pasang autentikasi/proxy akses di depan aplikasi dan gunakan HTTPS.
+- `AI_SETTINGS_ENCRYPTION_KEY` harus merupakan secret acak 32-byte unik untuk environment tersebut. Contoh membuat hex: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
+- API key dari Settings tidak dikembalikan oleh API dan tidak disimpan di `localStorage`; backend mengenkripsinya dengan AES-256-GCM.
+- Jika `SUPABASE_SERVICE_ROLE_KEY` tersedia, ciphertext disimpan di tabel Supabase `ai_provider_settings`. Tanpa itu, ciphertext disimpan di `.data/ai_provider_settings.enc`. Di serverless/ephemeral host, gunakan Supabase agar pengaturan tidak hilang saat instance diganti.
+- Gemini tetap menggunakan `GOOGLE_GENERATIVE_AI_API_KEY` dari environment. Embedding memori memakai Google/OpenAI; jika hanya provider lain yang dikonfigurasi, chat/memory extraction tetap berjalan tetapi vector embedding membutuhkan key Google atau OpenAI.
 
 ### 5. Menjalankan Server Development
 
@@ -171,7 +195,10 @@ npm start
 
 ## Endpoint API
 
-- `POST /api/chat`: Menerima riwayat pesan, mengambil konteks memori terkait via RAG, dan melakukan streaming balasan model AI.
+- `POST /api/chat`: Memilih provider/model aktif, mengambil konteks memori via RAG, melakukan streaming, mengukur usage, dan mencoba maksimal satu fallback provider sebelum output dimulai.
+- `GET /api/ai/models`: Mengambil katalog model aktif yang didukung oleh key server.
+- `GET/PUT/PATCH/DELETE/POST /api/ai/settings`: Mengelola status provider, credential, default model, fallback, dan tes koneksi; memerlukan header `x-ai-settings-password`.
+- `GET/PUT /api/chats/:id/model`: Mengambil/menyimpan pilihan model dan token usage per percakapan.
 - `GET /api/chat`: Health-check endpoint untuk memeriksa status aktif API dan status konfigurasi provider/database.
 - `GET /api/chats`: Mengambil daftar sesi percakapan milik pengguna.
 - `POST /api/chats`: Membuat sesi percakapan baru.
