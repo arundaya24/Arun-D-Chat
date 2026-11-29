@@ -316,11 +316,11 @@ export function ChatInput({
                             </span>
                             <span className="model-provider-copy">
                               <strong>{providerNames[status.provider]}</strong>
-                              <small>
-                                {status.configured
-                                  ? `${status.modelCount} ${t("availableModels")}`
-                                  : t("notConfigured")}
-                              </small>
+                              {status.configured && (
+                                <small>
+                                  {status.modelCount} {t("availableModels")}
+                                </small>
+                              )}
                             </span>
                             <span
                               className={`model-provider-status${status.configured ? " is-configured" : ""}`}

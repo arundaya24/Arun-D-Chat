@@ -44,6 +44,8 @@ const GOOGLE_FREE_TIER_MODELS = new Set([
   "gemini-3.8-flash",
   "gemini-4-hydrogen",
 ]);
+const GOOGLE_NON_CHAT_MODEL_PATTERN =
+  /(?:tts|transcrib|speech|audio|image|video|music|banana|computer[\s-]*use|robotics|omni|live|research|lyria|imagen|deprecated|retired)/i;
 const MODEL_CACHE_TTL_MS = 60 * 1000;
 
 declare global {
@@ -177,12 +179,19 @@ async function getGoogleModels(apiKey: string): Promise<AIModelOption[]> {
 
   return arrayFrom(json.models)
     .filter((entry): entry is Record<string, unknown> => isRecord(entry))
-    .filter((entry) =>
-      arrayFrom(entry.supportedGenerationMethods).includes("generateContent") &&
-      !/(?:\btts\b|transcrib|speech|audio|computer[\s-]*use)/i.test(
-        `${asString(entry.baseModelId)} ${asString(entry.name)} ${asString(entry.displayName)}`
-      )
-    )
+    .filter((entry) => {
+      const id =
+        asString(entry.baseModelId) ||
+        asString(entry.name).replace(/^models\//, "");
+      const modelName = `${id} ${asString(entry.displayName)}`;
+      return (
+        /^(?:gemini|gemma)-/i.test(id) &&
+        arrayFrom(entry.supportedGenerationMethods).includes(
+          "generateContent"
+        ) &&
+        !GOOGLE_NON_CHAT_MODEL_PATTERN.test(modelName)
+      );
+    })
     .map((entry) => {
       const id = asString(entry.baseModelId) || asString(entry.name).replace(/^models\//, "");
       const capabilities = ["text", "streaming"];
