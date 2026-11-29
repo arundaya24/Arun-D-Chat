@@ -237,11 +237,7 @@ function ChatWorkspace() {
 
         const preference = data as ChatModelPreference;
         if (activeChatIdRef.current !== chatId) return;
-        const selected =
-          preference.modelId &&
-          models.some((model) => model.id === preference.modelId)
-            ? preference.modelId
-            : defaultModelId;
+        const selected = preference.modelId || defaultModelId;
         setSelectedModelId(selected);
         setContextUsage(
           preference.promptTokens !== null &&
@@ -254,16 +250,6 @@ function ChatWorkspace() {
               }
             : null
         );
-        if (preference.modelId && preference.modelId !== selected && selected) {
-          const saveResponse = await fetch(`/api/chats/${chatId}/model`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ modelId: selected }),
-          });
-          if (!saveResponse.ok) {
-            throw new Error("Gagal memperbarui model percakapan yang tidak aktif.");
-          }
-        }
       } catch (error) {
         console.warn("Gagal memuat preferensi model chat:", error);
         setModelNotice(
@@ -271,7 +257,7 @@ function ChatWorkspace() {
         );
       }
     },
-    [defaultModelId, models]
+    [defaultModelId]
   );
 
   const {
@@ -390,6 +376,7 @@ function ChatWorkspace() {
       }
 
       loadingChatIdRef.current = chatId;
+      activeChatIdRef.current = chatId;
       setActiveChatId(chatId);
       setIsSidebarOpen(false);
       setErrorMessage(null);
@@ -487,6 +474,7 @@ function ChatWorkspace() {
       selectChatAbortControllerRef.current.abort();
     }
     loadingChatIdRef.current = null;
+    activeChatIdRef.current = null;
     setIsMessagesLoading(false);
     setActiveChatId(null);
     setMessages([]);
@@ -557,6 +545,32 @@ function ChatWorkspace() {
     setErrorMessage(null);
   };
 
+  const handleModelChange = async (modelId: string) => {
+    if (isLoading) return;
+    const chatId = activeChatIdRef.current;
+    if (chatId) {
+      try {
+        const response = await fetch(`/api/chats/${chatId}/model`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ modelId }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data.error || "Gagal menyimpan model percakapan.");
+        }
+      } catch (error) {
+        setErrorMessage(
+          error instanceof Error ? error.message : "Gagal menyimpan model."
+        );
+        return;
+      }
+    }
+    setSelectedModelId(modelId);
+    setContextUsage(null);
+    setModelNotice(null);
+  };
+
   const handleChatSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const prompt = input.trim();
@@ -570,6 +584,7 @@ function ChatWorkspace() {
         body: {
           chatId: activeChatId,
           userId: "user_default_01",
+          modelId: selectedModelId,
           clientContext,
         },
       });
@@ -588,6 +603,7 @@ function ChatWorkspace() {
           body: JSON.stringify({
             title: fastTitle,
             userId: "user_default_01",
+            modelId: selectedModelId,
           }),
         });
 
@@ -600,7 +616,22 @@ function ChatWorkspace() {
           updated_at: new Date().toISOString(),
         };
 
+        if (selectedModelId) {
+          const modelResponse = await fetch(`/api/chats/${newChat.id}/model`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ modelId: selectedModelId }),
+          });
+          const modelData = await modelResponse.json().catch(() => ({}));
+          if (!modelResponse.ok) {
+            throw new Error(
+              modelData.error || "Gagal menyimpan model percakapan."
+            );
+          }
+        }
+
         setActiveChatId(newChat.id);
+        activeChatIdRef.current = newChat.id;
         try {
           localStorage.setItem("arun_active_chat_id", newChat.id);
         } catch {}
@@ -616,6 +647,7 @@ function ChatWorkspace() {
             body: {
               chatId: newChat.id,
               userId: "user_default_01",
+              modelId: selectedModelId,
               clientContext,
             },
           }
@@ -634,6 +666,7 @@ function ChatWorkspace() {
       body: {
         chatId: activeChatId,
         userId: "user_default_01",
+        modelId: selectedModelId,
         clientContext: getClientSystemContext(),
       },
     });
@@ -691,6 +724,7 @@ function ChatWorkspace() {
         body: {
           chatId,
           userId: "user_default_01",
+          modelId: selectedModelId,
           clientContext: getClientSystemContext(),
           editedMessage: true,
         },
