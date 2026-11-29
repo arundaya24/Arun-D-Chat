@@ -1754,23 +1754,30 @@ input:focus-visible {
 
 .message-row {
   display: flex;
-  align-items: flex-start;
-  gap: 14px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
   padding: 20px 0;
 }
 
 .message-row.is-assistant {
-  flex-direction: row;
-  justify-content: flex-start;
+  align-items: flex-start;
 }
 
 .message-row.is-user {
-  flex-direction: row;
-  justify-content: flex-start;
+  align-items: stretch;
 }
 
-.message-row.is-user .message-mark {
-  order: 2;
+.message-profile {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 12px;
+}
+
+.message-row.is-user .message-profile {
+  flex-direction: row-reverse;
+  justify-content: flex-start;
 }
 
 .message-mark {
@@ -1792,23 +1799,20 @@ input:focus-visible {
 }
 
 .message-main {
+  display: flex;
+  width: 100%;
   min-width: 0;
-}
-
-.message-row.is-assistant .message-main {
-  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
 }
 
 .message-row.is-user .message-main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
   align-items: flex-end;
 }
 
 .message-author {
   gap: 8px;
-  margin: 1px 0 9px;
+  margin: 0;
   color: var(--color-muted);
   font-size: 11px;
   font-weight: 540;
@@ -1829,7 +1833,7 @@ input:focus-visible {
 
 .message-row.is-assistant .message-content {
   width: fit-content;
-  max-width: 100%;
+  max-width: min(100%, 680px);
   padding: 14px 18px;
   border: 1px solid color-mix(in srgb, var(--color-border) 82%, transparent);
   border-radius: 4px 16px 16px 16px;

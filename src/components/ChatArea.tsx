@@ -222,11 +222,16 @@ export function ChatArea({
                 key={message.id ? `${message.id}` : `${activeChatId}-${index}-${message.role}`}
                 className={`message-row${isUser ? " is-user" : " is-assistant"}`}
               >
-                <div
-                  className={`message-mark${isUser ? " is-user" : " is-assistant"}`}
-                  aria-hidden="true"
-                >
-                  {isUser ? <User size={15} /> : <Sparkles size={15} />}
+                <div className="message-profile">
+                  <div
+                    className={`message-mark${isUser ? " is-user" : " is-assistant"}`}
+                    aria-hidden="true"
+                  >
+                    {isUser ? <User size={15} /> : <Sparkles size={15} />}
+                  </div>
+                  <div className="message-author">
+                    <span>{isUser ? displayName : "Arun-D'Chat"}</span>
+                  </div>
                 </div>
 
                 <div
@@ -234,10 +239,6 @@ export function ChatArea({
                     editingMessageIndex === index ? " is-editing" : ""
                   }`}
                 >
-                  <div className="message-author">
-                    <span>{isUser ? displayName : "Arun-D'Chat"}</span>
-                  </div>
-
                   <div
                     className={`message-content${isUser ? " is-user" : ""}${
                       editingMessageIndex === index ? " is-editing" : ""
@@ -353,13 +354,15 @@ export function ChatArea({
 
           {isLoading && (
             <div className="message-row is-assistant">
-              <div className="message-mark is-assistant">
-                <Sparkles size={15} />
-              </div>
-              <div className="message-main">
+              <div className="message-profile">
+                <div className="message-mark is-assistant">
+                  <Sparkles size={15} />
+                </div>
                 <div className="message-author">
                   <span>Arun-D&apos;Chat</span>
                 </div>
+              </div>
+              <div className="message-main">
                 <div className="typing-indicator">
                   <div className="typing-bars" aria-hidden="true">
                     <span></span>
