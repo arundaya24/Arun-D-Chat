@@ -361,7 +361,7 @@ export function ChatArea({
               </div>
               <div className="message-main">
                 <div className="message-author">
-                  <span>Arun-D'Chat</span>
+                  <span>Arun-D&apos;Chat</span>
                 </div>
                 <div className="typing-indicator">
                   <div className="typing-bars" aria-hidden="true">
