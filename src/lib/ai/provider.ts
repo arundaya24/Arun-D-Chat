@@ -3,6 +3,7 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { embed } from "ai";
 import { AIModelOption, AIProvider } from "@/types";
+import { getProviderKey, loadAISettings } from "@/lib/ai/settings";
 
 export function createChatModel(model: AIModelOption, apiKey: string) {
   if (model.provider === "google") {
@@ -31,13 +32,43 @@ export function createChatModel(model: AIModelOption, apiKey: string) {
 }
 
 export function getEnvironmentEmbeddingProvider(): AIProvider | null {
+  const preferred = (process.env.AI_PROVIDER || "google").toLowerCase();
+  if (preferred === "openai" && process.env.OPENAI_API_KEY) return "openai";
+  if (preferred === "google" && process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
+    return "google";
+  }
   if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) return "google";
   if (process.env.OPENAI_API_KEY) return "openai";
   return null;
 }
 
+async function getEmbeddingProviderConfig(): Promise<{
+  provider: "google" | "openai";
+  apiKey: string;
+} | null> {
+  const environmentProvider = getEnvironmentEmbeddingProvider();
+  if (environmentProvider) {
+    const apiKey =
+      environmentProvider === "google"
+        ? process.env.GOOGLE_GENERATIVE_AI_API_KEY
+        : process.env.OPENAI_API_KEY;
+    if (apiKey) return { provider: environmentProvider, apiKey };
+  }
+
+  const settings = await loadAISettings();
+  for (const provider of ["google", "openai"] as const) {
+    const apiKey = getProviderKey(settings, provider);
+    if (apiKey) return { provider, apiKey };
+  }
+  return null;
+}
+
 export function isAIConfigured(): boolean {
   return getEnvironmentEmbeddingProvider() !== null;
+}
+
+export async function isEmbeddingConfigured(): Promise<boolean> {
+  return Boolean(await getEmbeddingProviderConfig());
 }
 
 export function getFastModel() {
@@ -55,20 +86,14 @@ export function getFastModel() {
   return google(process.env.AI_FAST_MODEL || "gemini-2.5-flash");
 }
 
-export function getEmbeddingModel() {
-  const provider = getEnvironmentEmbeddingProvider();
-
+function getEmbeddingModel(provider: "google" | "openai", apiKey: string) {
   if (provider === "openai") {
-    const openai = createOpenAI({
-      apiKey: process.env.OPENAI_API_KEY || "",
-    });
+    const openai = createOpenAI({ apiKey });
     const modelName = process.env.EMBEDDING_MODEL || "text-embedding-3-small";
     return openai.textEmbeddingModel(modelName);
   }
 
-  const google = createGoogleGenerativeAI({
-    apiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY || "",
-  });
+  const google = createGoogleGenerativeAI({ apiKey });
   const modelName = process.env.EMBEDDING_MODEL || "gemini-embedding-001";
   const outputDimensionality = process.env.EMBEDDING_DIMENSIONS
     ? parseInt(process.env.EMBEDDING_DIMENSIONS, 10)
@@ -79,13 +104,14 @@ export function getEmbeddingModel() {
 }
 
 export async function generateEmbedding(text: string): Promise<number[]> {
-  if (!getEnvironmentEmbeddingProvider()) {
+  const providerConfig = await getEmbeddingProviderConfig();
+  if (!providerConfig) {
     throw new Error(
       "Embedding memori memerlukan GOOGLE_GENERATIVE_AI_API_KEY atau OPENAI_API_KEY di environment."
     );
   }
   const { embedding } = await embed({
-    model: getEmbeddingModel(),
+    model: getEmbeddingModel(providerConfig.provider, providerConfig.apiKey),
     value: text.replace(/\n/g, " ").trim(),
   });
   return embedding;

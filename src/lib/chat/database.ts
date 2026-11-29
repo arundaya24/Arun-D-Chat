@@ -364,74 +364,6 @@ export async function persistChatAssistantMessage(
     if (legacyError) {
       throw legacyError;
     }
-
-    const EMPTY_MODEL_PREFERENCE: ChatModelPreference = {
-      modelId: null,
-      promptTokens: null,
-      contextLimit: null,
-      usageModelId: null,
-    };
-
-    export async function fetchConversationModelPreference(
-      conversationId: string
-    ): Promise<ChatModelPreference> {
-      if (isSupabaseConfigured()) {
-        const supabase = getSupabaseAdmin();
-        if (supabase) {
-          const { data, error } = await supabase
-            .from("conversation_model_preferences")
-            .select("model_id, prompt_tokens, context_limit, usage_model_id")
-            .eq("conversation_id", conversationId)
-            .maybeSingle();
-          if (error) {
-            throw new Error(
-              "Gagal memuat model percakapan. Pastikan migrasi schema.sql sudah diterapkan."
-            );
-          }
-          if (data) {
-            return {
-              modelId: data.model_id,
-              promptTokens: data.prompt_tokens,
-              contextLimit: data.context_limit,
-              usageModelId: data.usage_model_id,
-            };
-          }
-        }
-      }
-      return localChatsStore.getModelPreference(conversationId) || {
-        ...EMPTY_MODEL_PREFERENCE,
-      };
-    }
-
-    export async function saveConversationModelPreference(
-      conversationId: string,
-      preference: ChatModelPreference
-    ): Promise<void> {
-      localChatsStore.setModelPreference(conversationId, preference);
-
-      if (!isSupabaseConfigured()) return;
-      const supabase = getSupabaseAdmin();
-      if (!supabase) return;
-
-      const { error } = await supabase
-        .from("conversation_model_preferences")
-        .upsert(
-          {
-            conversation_id: conversationId,
-            model_id: preference.modelId,
-            prompt_tokens: preference.promptTokens,
-            context_limit: preference.contextLimit,
-            usage_model_id: preference.usageModelId,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "conversation_id" }
-        );
-      if (error) {
-        throw new Error(
-          "Gagal menyimpan model percakapan. Pastikan migrasi schema.sql sudah diterapkan."
-        );
-      }
-    }
   }
 
   const now = new Date().toISOString();
@@ -447,5 +379,73 @@ export async function persistChatAssistantMessage(
     if (legacyConversationError) {
       console.error("Gagal memperbarui waktu percakapan:", legacyConversationError);
     }
+  }
+}
+
+const EMPTY_MODEL_PREFERENCE: ChatModelPreference = {
+  modelId: null,
+  promptTokens: null,
+  contextLimit: null,
+  usageModelId: null,
+};
+
+export async function fetchConversationModelPreference(
+  conversationId: string
+): Promise<ChatModelPreference> {
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("conversation_model_preferences")
+        .select("model_id, prompt_tokens, context_limit, usage_model_id")
+        .eq("conversation_id", conversationId)
+        .maybeSingle();
+      if (error) {
+        throw new Error(
+          "Gagal memuat model percakapan. Pastikan migrasi schema.sql sudah diterapkan."
+        );
+      }
+      if (data) {
+        return {
+          modelId: data.model_id,
+          promptTokens: data.prompt_tokens,
+          contextLimit: data.context_limit,
+          usageModelId: data.usage_model_id,
+        };
+      }
+    }
+  }
+  return localChatsStore.getModelPreference(conversationId) || {
+    ...EMPTY_MODEL_PREFERENCE,
+  };
+}
+
+export async function saveConversationModelPreference(
+  conversationId: string,
+  preference: ChatModelPreference
+): Promise<void> {
+  localChatsStore.setModelPreference(conversationId, preference);
+
+  if (!isSupabaseConfigured()) return;
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return;
+
+  const { error } = await supabase
+    .from("conversation_model_preferences")
+    .upsert(
+      {
+        conversation_id: conversationId,
+        model_id: preference.modelId,
+        prompt_tokens: preference.promptTokens,
+        context_limit: preference.contextLimit,
+        usage_model_id: preference.usageModelId,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "conversation_id" }
+    );
+  if (error) {
+    throw new Error(
+      "Gagal menyimpan model percakapan. Pastikan migrasi schema.sql sudah diterapkan."
+    );
   }
 }

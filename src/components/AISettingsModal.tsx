@@ -55,6 +55,9 @@ export function AISettingsModal({
     {}
   );
   const [visibleKeys, setVisibleKeys] = useState<Partial<Record<AIProvider, boolean>>>({});
+  const [connectionResults, setConnectionResults] = useState<
+    Partial<Record<AIProvider, "connected" | "failed">>
+  >({});
   const [message, setMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -74,6 +77,7 @@ export function AISettingsModal({
     setModels([]);
     setApiKeys({});
     setVisibleKeys({});
+    setConnectionResults({});
     setMessage("");
     setErrorMessage("");
   }, [isOpen]);
@@ -135,6 +139,7 @@ export function AISettingsModal({
     try {
       await request("PUT", { provider, apiKey: apiKeys[provider] || "" });
       setApiKeys((current) => ({ ...current, [provider]: "" }));
+      setConnectionResults((current) => ({ ...current, [provider]: undefined }));
       setMessage(t("keySaved"));
       await unlockSettings();
     } catch (error) {
@@ -158,6 +163,7 @@ export function AISettingsModal({
     setMessage("");
     try {
       await request("DELETE", undefined, `?provider=${provider}`);
+      setConnectionResults((current) => ({ ...current, [provider]: undefined }));
       setMessage(t("keyDeleted"));
       await unlockSettings();
     } catch (error) {
@@ -175,10 +181,18 @@ export function AISettingsModal({
     setMessage("");
     try {
       const result = await request("POST", { provider });
+      setConnectionResults((current) => ({
+        ...current,
+        [provider]: "connected",
+      }));
       setMessage(
         `${providerNames[provider]} ${t("connected")} · ${result.modelCount} model`
       );
     } catch (error) {
+      setConnectionResults((current) => ({
+        ...current,
+        [provider]: "failed",
+      }));
       setErrorMessage(
         error instanceof Error ? error.message : "Test koneksi gagal."
       );
@@ -278,15 +292,21 @@ export function AISettingsModal({
                         <strong>{providerNames[provider]}</strong>
                         <span
                           className={
-                            providerStatus.configured
+                            connectionResults[provider] === "connected"
                               ? "ai-provider-status is-ready"
-                              : "ai-provider-status"
+                              : connectionResults[provider] === "failed"
+                                ? "ai-provider-status is-failed"
+                                : "ai-provider-status"
                           }
                         >
                           <span />
-                          {providerStatus.configured
+                          {connectionResults[provider] === "connected"
                             ? t("connected")
-                            : t("notConfigured")}
+                            : connectionResults[provider] === "failed"
+                              ? t("connectionFailed")
+                              : providerStatus.configured
+                                ? t("keyConfigured")
+                                : t("notConfigured")}
                         </span>
                       </div>
                       <button

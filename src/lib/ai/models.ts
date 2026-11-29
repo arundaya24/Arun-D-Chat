@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { AIModelOption, AIProvider } from "@/types";
 import { getProviderKey, StoredAISettings } from "@/lib/ai/settings";
 
@@ -11,8 +12,8 @@ interface OpenRouterEntry {
   name: string;
   context_length: number;
   architecture: {
-    input_modalities?: string[];
-    output_modalities?: string[];
+    input_modalities: string[];
+    output_modalities: string[];
   };
   pricing: {
     prompt: string;
@@ -32,6 +33,16 @@ const providers: AIProvider[] = [
   "groq",
   "openrouter",
 ];
+const MODEL_CACHE_TTL_MS = 60 * 1000;
+
+declare global {
+  var __ai_provider_model_cache:
+    | Map<string, { expiresAt: number; models: AIModelOption[] }>
+    | undefined;
+  var __openrouter_model_directory:
+    | { expiresAt: number; entries: OpenRouterEntry[] }
+    | undefined;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -65,10 +76,13 @@ async function fetchJSON(
 }
 
 async function fetchOpenRouterDirectory(): Promise<OpenRouterEntry[]> {
+  const cached = globalThis.__openrouter_model_directory;
+  if (cached && cached.expiresAt > Date.now()) return cached.entries;
+
   const json = await fetchJSON("https://openrouter.ai/api/v1/models");
   if (!isRecord(json)) return [];
 
-  return arrayFrom(json.data)
+  const entries = arrayFrom(json.data)
     .filter((entry): entry is Record<string, unknown> => isRecord(entry))
     .map((entry) => {
       const architecture = isRecord(entry.architecture)
@@ -104,6 +118,11 @@ async function fetchOpenRouterDirectory(): Promise<OpenRouterEntry[]> {
             : null,
       };
     });
+  globalThis.__openrouter_model_directory = {
+    expiresAt: Date.now() + MODEL_CACHE_TTL_MS,
+    entries,
+  };
+  return entries;
 }
 
 function createOption(
@@ -132,7 +151,8 @@ function createOption(
 
 async function getGoogleModels(apiKey: string): Promise<AIModelOption[]> {
   const json = await fetchJSON(
-    `https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${encodeURIComponent(apiKey)}`
+    "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
+    { "x-goog-api-key": apiKey }
   );
   if (!isRecord(json)) return [];
 
@@ -314,6 +334,10 @@ async function getProviderModels(
 export async function getAIModelCatalog(
   settings: StoredAISettings
 ): Promise<ModelListResult> {
+  if (!globalThis.__ai_provider_model_cache) {
+    globalThis.__ai_provider_model_cache = new Map();
+  }
+
   const availableProviders = providers.filter(
     (provider) => getProviderKey(settings, provider)
   );
@@ -322,7 +346,18 @@ export async function getAIModelCatalog(
       try {
         const apiKey = getProviderKey(settings, provider);
         if (!apiKey) return { provider, models: [] as AIModelOption[] };
-        const models = await getProviderModels(provider, apiKey);
+        const keyDigest = createHash("sha256")
+          .update(`${provider}\0${apiKey}`)
+          .digest("hex");
+        const cached = globalThis.__ai_provider_model_cache?.get(keyDigest);
+        const models =
+          cached && cached.expiresAt > Date.now()
+            ? cached.models
+            : await getProviderModels(provider, apiKey);
+        globalThis.__ai_provider_model_cache?.set(keyDigest, {
+          expiresAt: Date.now() + MODEL_CACHE_TTL_MS,
+          models,
+        });
         return { provider, models };
       } catch {
         return {

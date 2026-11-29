@@ -1217,6 +1217,10 @@ input:focus-visible {
   background: #10a37f;
 }
 
+.ai-provider-status.is-failed > span {
+  background: var(--color-danger);
+}
+
 .ai-provider-test,
 .ai-provider-actions button {
   min-height: 29px;

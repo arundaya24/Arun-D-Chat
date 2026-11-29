@@ -84,14 +84,18 @@ function streamResponseHeaders(
   return headers;
 }
 
+type ChatStreamPart = TextStreamPart<
+  Record<string, import("ai").CoreTool>
+>;
+
 type PrimedStream = {
   model: AIModelOption;
-  iterator: AsyncIterator<TextStreamPart<Record<string, never>>>;
-  firstPart: TextStreamPart<Record<string, never>>;
+  iterator: AsyncIterator<ChatStreamPart>;
+  firstPart: ChatStreamPart;
 };
 
 function encodeStreamPart(
-  part: TextStreamPart<Record<string, never>>,
+  part: ChatStreamPart,
   controller: ReadableStreamDefaultController<Uint8Array>
 ): void {
   if (part.type === "text-delta") {
@@ -155,7 +159,7 @@ async function primeStream(
     throw new Error(`API key provider ${model.provider} belum tersedia.`);
   }
 
-  const result = streamText({
+  const result = await streamText({
     model: createChatModel(model, apiKey),
     system,
     messages,
@@ -189,8 +193,7 @@ function createStreamResponse(
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
-      let part: TextStreamPart<Record<string, never>> | undefined =
-        primed.firstPart;
+      let part: ChatStreamPart | undefined = primed.firstPart;
       try {
         while (part) {
           encodeStreamPart(part, controller);

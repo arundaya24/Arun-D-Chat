@@ -1,5 +1,10 @@
 import { generateText, LanguageModelV1 } from "ai";
-import { getFastModel, generateEmbedding, isAIConfigured } from "@/lib/ai/provider";
+import {
+  getFastModel,
+  generateEmbedding,
+  isAIConfigured,
+  isEmbeddingConfigured,
+} from "@/lib/ai/provider";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase";
 import { localMemoriesStore } from "@/lib/memory/store";
 import { MemoryItem, ClientSystemContext } from "@/types";
@@ -101,7 +106,7 @@ export async function retrieveRelevantMemories(
           allUserMemories = coreData as MemoryItem[];
         }
 
-        if (isAIConfigured() && query.trim().length > 0) {
+        if (query.trim().length > 0 && (await isEmbeddingConfigured())) {
           const embedding = await generateEmbedding(query);
           const { data: rpcData } = await supabase.rpc("match_memories", {
             query_embedding: embedding,
@@ -247,6 +252,7 @@ Hasil JSON:`;
       jsonMatch[0]
     );
 
+    const embeddingsConfigured = await isEmbeddingConfigured();
     for (const item of extracted) {
       if (!item.content || item.content.length < 5) continue;
 
@@ -262,7 +268,7 @@ Hasil JSON:`;
         category,
       });
 
-      if (!isSupabaseConfigured()) {
+      if (!isSupabaseConfigured() || !embeddingsConfigured) {
         continue;
       }
 

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase";
-import { generateEmbedding, isAIConfigured } from "@/lib/ai/provider";
+import { generateEmbedding, isEmbeddingConfigured } from "@/lib/ai/provider";
 import { localMemoriesStore } from "@/lib/memory/store";
 
 export async function GET(req: Request) {
@@ -64,7 +64,7 @@ export async function POST(req: Request) {
     const validCategories = ["preference", "fact", "profile", "goal", "work", "general"] as const;
     const resolvedCategory = validCategories.includes(category as any) ? category : "general";
 
-    if (isSupabaseConfigured() && isAIConfigured()) {
+    if (isSupabaseConfigured() && (await isEmbeddingConfigured())) {
       const supabase = getSupabaseAdmin();
       if (supabase) {
         try {
