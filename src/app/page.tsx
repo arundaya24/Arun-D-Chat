@@ -7,11 +7,18 @@ import { Message } from "ai";
 import { Sidebar } from "@/components/Sidebar";
 import { ChatArea } from "@/components/ChatArea";
 import { ChatInput } from "@/components/ChatInput";
+import { AISettingsModal } from "@/components/AISettingsModal";
 import { MemoryManagerModal } from "@/components/MemoryManagerModal";
 import { DisplayNameModal } from "@/components/DisplayNameModal";
 import { LanguageProvider, useLanguage } from "@/components/LanguageProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import type { AccentColor, ChatSession } from "@/types";
+import type {
+  AccentColor,
+  AIModelOption,
+  ChatModelPreference,
+  ChatSession,
+  ContextUsage,
+} from "@/types";
 import { getClientSystemContext } from "@/lib/client-context";
 import { generateFastTitle } from "@/lib/utils";
 import { Brain, ChevronRight, Menu, Settings, UserRound } from "lucide-react";
@@ -41,9 +48,15 @@ function ChatWorkspace() {
   const [isMemoryModalOpen, setIsMemoryModalOpen] = useState(false);
   const [isDisplayNameModalOpen, setIsDisplayNameModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isAISettingsOpen, setIsAISettingsOpen] = useState(false);
   const [memoryCount, setMemoryCount] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
+  const [models, setModels] = useState<AIModelOption[]>([]);
+  const [defaultModelId, setDefaultModelId] = useState<string | null>(null);
+  const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
+  const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
+  const [modelNotice, setModelNotice] = useState<string | null>(null);
 
   const isSubmittingRef = useRef(false);
   const isEditingMessageRef = useRef(false);
@@ -176,6 +189,91 @@ function ChatWorkspace() {
     }
   }, []);
 
+  const loadAIModels = useCallback(async () => {
+    try {
+      const response = await fetch("/api/ai/models", { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || "Gagal memuat daftar model AI.");
+      }
+
+      const nextModels: AIModelOption[] = Array.isArray(data.models)
+        ? data.models
+        : [];
+      const nextDefaultId =
+        typeof data.defaultModelId === "string" ? data.defaultModelId : null;
+      setModels(nextModels);
+      setDefaultModelId(nextDefaultId);
+      setSelectedModelId((current) =>
+        current && nextModels.some((model) => model.id === current)
+          ? current
+          : nextDefaultId
+      );
+      setModelNotice(null);
+    } catch (error) {
+      console.warn("Gagal memuat katalog model AI:", error);
+      setModelNotice(
+        error instanceof Error ? error.message : "Gagal memuat model AI."
+      );
+    }
+  }, []);
+
+  const loadConversationPreference = useCallback(
+    async (chatId: string) => {
+      try {
+        const response = await fetch(`/api/chats/${chatId}/model`, {
+          cache: "no-store",
+        });
+        const data = (await response.json().catch(() => ({}))) as
+          | ChatModelPreference
+          | { error?: string };
+        if (!response.ok) {
+          throw new Error(
+            "error" in data && data.error
+              ? data.error
+              : "Gagal memuat model percakapan."
+          );
+        }
+
+        const preference = data as ChatModelPreference;
+        if (activeChatIdRef.current !== chatId) return;
+        const selected =
+          preference.modelId &&
+          models.some((model) => model.id === preference.modelId)
+            ? preference.modelId
+            : defaultModelId;
+        setSelectedModelId(selected);
+        setContextUsage(
+          preference.promptTokens !== null &&
+            preference.contextLimit !== null &&
+            preference.usageModelId
+            ? {
+                promptTokens: preference.promptTokens,
+                contextLimit: preference.contextLimit,
+                modelId: preference.usageModelId,
+              }
+            : null
+        );
+        if (preference.modelId && preference.modelId !== selected && selected) {
+          const saveResponse = await fetch(`/api/chats/${chatId}/model`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ modelId: selected }),
+          });
+          if (!saveResponse.ok) {
+            throw new Error("Gagal memperbarui model percakapan yang tidak aktif.");
+          }
+        }
+      } catch (error) {
+        console.warn("Gagal memuat preferensi model chat:", error);
+        setModelNotice(
+          error instanceof Error ? error.message : "Gagal memuat model chat."
+        );
+      }
+    },
+    [defaultModelId, models]
+  );
+
   const {
     messages,
     input,
@@ -193,11 +291,52 @@ function ChatWorkspace() {
     body: {
       chatId: activeChatId,
       userId: "user_default_01",
+      modelId: selectedModelId,
+    },
+    onResponse: (response) => {
+      const modelId = response.headers.get("x-arun-model-id");
+      const fallbackFrom = response.headers.get("x-arun-fallback-from");
+      if (modelId) setSelectedModelId(modelId);
+      if (fallbackFrom && modelId) {
+        const selectedModel = models.find((model) => model.id === modelId);
+        setModelNotice(
+          `${t("providerFallbackNotice")} ${
+            selectedModel?.displayName || modelId
+          }.`
+        );
+      } else {
+        setModelNotice(null);
+      }
     },
     onFinish: () => {
       setErrorMessage(null);
       loadMemoryCount();
       loadChats();
+      const completedChatId = activeChatIdRef.current;
+      if (completedChatId) {
+        void fetch(`/api/chats/${completedChatId}/model`, {
+          cache: "no-store",
+        })
+          .then(async (response) => {
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || "Gagal memuat penggunaan konteks.");
+            if (
+              activeChatIdRef.current === completedChatId &&
+              data.promptTokens !== null &&
+              data.contextLimit !== null &&
+              data.usageModelId
+            ) {
+              setContextUsage({
+                promptTokens: data.promptTokens,
+                contextLimit: data.contextLimit,
+                modelId: data.usageModelId,
+              });
+            }
+          })
+          .catch((error) =>
+            console.warn("Gagal memperbarui penggunaan konteks:", error)
+          );
+      }
       if (memoryRefreshTimerRef.current) {
         clearTimeout(memoryRefreshTimerRef.current);
       }
@@ -220,6 +359,16 @@ function ChatWorkspace() {
       setErrorMessage(msg);
     },
   });
+
+  useEffect(() => {
+    void loadAIModels();
+  }, [loadAIModels]);
+
+  useEffect(() => {
+    if (!activeChatId && defaultModelId && !selectedModelId) {
+      setSelectedModelId(defaultModelId);
+    }
+  }, [activeChatId, defaultModelId, selectedModelId]);
 
   useEffect(() => {
     if (activeChatId && messages.length > 0) {
@@ -245,6 +394,10 @@ function ChatWorkspace() {
       setIsSidebarOpen(false);
       setErrorMessage(null);
       setShowScrollToLatest(false);
+      setSelectedModelId(defaultModelId);
+      setContextUsage(null);
+      setModelNotice(null);
+      void loadConversationPreference(chatId);
 
       try {
         localStorage.setItem("arun_active_chat_id", chatId);
@@ -299,7 +452,7 @@ function ChatWorkspace() {
         }
       }
     },
-    [isLoading, stop, setMessages, isMessagesLoading]
+    [defaultModelId, isLoading, loadConversationPreference, stop, setMessages, isMessagesLoading]
   );
 
   useEffect(() => {
@@ -341,11 +494,14 @@ function ChatWorkspace() {
     setErrorMessage(null);
     setShowScrollToLatest(false);
     setIsSidebarOpen(false);
+    setSelectedModelId(defaultModelId);
+    setContextUsage(null);
+    setModelNotice(null);
 
     try {
       localStorage.removeItem("arun_active_chat_id");
     } catch {}
-  }, [isLoading, stop, setMessages, setInput]);
+  }, [defaultModelId, isLoading, stop, setMessages, setInput]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
