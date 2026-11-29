@@ -64,9 +64,7 @@ function publicProviderError(error: unknown): string {
   if (status === 408 || error instanceof TypeError) {
     return "Koneksi ke provider terputus.";
   }
-  return error instanceof Error
-    ? error.message
-    : "Terjadi kesalahan saat menghubungi provider AI.";
+  return "Provider gagal memproses permintaan.";
 }
 
 function streamResponseHeaders(
@@ -152,14 +150,13 @@ function encodeStreamPart(
 
 async function primeStream(
   model: AIModelOption,
+  settings: Awaited<ReturnType<typeof loadAISettings>>,
   system: string,
   messages: Array<{ role: "user" | "assistant"; content: string }>,
   abortSignal: AbortSignal | undefined,
   onFinish: Parameters<typeof streamText>[0]["onFinish"]
 ): Promise<PrimedStream> {
-  const apiKey = await loadAISettings().then((settings) =>
-    getProviderKey(settings, model.provider)
-  );
+  const apiKey = getProviderKey(settings, model.provider);
   if (!apiKey) {
     throw new Error(`API key provider ${model.provider} belum tersedia.`);
   }
@@ -429,6 +426,7 @@ export async function POST(req: Request) {
     try {
       primed = await primeStream(
         activeModel,
+        settings,
         systemPrompt,
         boundedMessages,
         req.signal,
@@ -453,6 +451,7 @@ export async function POST(req: Request) {
         fallbackFrom = selectedModel.id;
         primed = await primeStream(
           activeModel,
+          settings,
           systemPrompt,
           boundedMessages,
           req.signal,

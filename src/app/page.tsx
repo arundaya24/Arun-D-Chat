@@ -978,6 +978,7 @@ function ChatWorkspace() {
         isOpen={isAISettingsOpen}
         onClose={() => {
           setIsAISettingsOpen(false);
+          if (!activeChatIdRef.current) setSelectedModelId(null);
           void loadAIModels();
         }}
       />
