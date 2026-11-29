@@ -15,6 +15,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import type {
   AccentColor,
   AIModelOption,
+  AIProviderStatus,
   ChatModelPreference,
   ChatSession,
   ContextUsage,
@@ -60,6 +61,7 @@ function ChatWorkspace() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showScrollToLatest, setShowScrollToLatest] = useState(false);
   const [models, setModels] = useState<AIModelOption[]>([]);
+  const [providerStatuses, setProviderStatuses] = useState<AIProviderStatus[]>([]);
   const [defaultModelId, setDefaultModelId] = useState<string | null>(null);
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
@@ -207,9 +209,15 @@ function ChatWorkspace() {
       const nextModels: AIModelOption[] = Array.isArray(data.models)
         ? data.models
         : [];
+      const nextProviderStatuses: AIProviderStatus[] = Array.isArray(
+        data.providers
+      )
+        ? data.providers
+        : [];
       const nextDefaultId =
         typeof data.defaultModelId === "string" ? data.defaultModelId : null;
       setModels(nextModels);
+      setProviderStatuses(nextProviderStatuses);
       setDefaultModelId(nextDefaultId);
       setSelectedModelId((current) =>
         current && nextModels.some((model) => model.id === current)
@@ -949,6 +957,7 @@ function ChatWorkspace() {
               showScrollToLatest={showScrollToLatest}
               onScrollToLatest={() => scrollToLatestRef.current()}
               models={models}
+              providerStatuses={providerStatuses}
               selectedModelId={selectedModelId}
               onModelChange={handleModelChange}
               contextUsage={contextUsage}

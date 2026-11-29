@@ -3,7 +3,11 @@ import {
   getAIModelCatalog,
   getDefaultModelOption,
 } from "@/lib/ai/models";
-import { loadAISettings } from "@/lib/ai/settings";
+import {
+  AI_PROVIDERS,
+  getProviderKey,
+  loadAISettings,
+} from "@/lib/ai/settings";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -24,10 +28,18 @@ export async function GET(request: Request) {
       catalog.models,
       settings.defaultModelId
     );
+    const providers = AI_PROVIDERS.map((provider) => ({
+      provider,
+      configured: Boolean(getProviderKey(settings, provider)),
+      modelCount: catalog.models.filter(
+        (model) => model.provider === provider
+      ).length,
+    }));
 
     return NextResponse.json(
       {
         models: catalog.models,
+        providers,
         errors: catalog.errors,
         defaultModelId: defaultModel?.id || null,
         fallbackEnabled: settings.fallbackEnabled,

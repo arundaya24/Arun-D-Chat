@@ -48,6 +48,12 @@ export interface AIModelOption {
   tier: ModelTier;
 }
 
+export interface AIProviderStatus {
+  provider: AIProvider;
+  configured: boolean;
+  modelCount: number;
+}
+
 export interface ContextUsage {
   usedTokens: number;
   contextLimit: number;
