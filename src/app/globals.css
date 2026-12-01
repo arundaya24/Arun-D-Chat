@@ -1832,8 +1832,6 @@ input:focus-visible {
 }
 
 .message-row.is-assistant .message-content {
-  width: fit-content;
-  max-width: min(100%, 680px);
   padding: 14px 18px;
   border: 1px solid color-mix(in srgb, var(--color-border) 82%, transparent);
   border-radius: 4px 16px 16px 16px;
@@ -1843,8 +1841,6 @@ input:focus-visible {
 }
 
 .message-content.is-user {
-  width: fit-content;
-  max-width: 100%;
   padding: 10px 14px;
   border: 1px solid var(--color-border-strong);
   border-radius: 16px 4px 16px 16px;
@@ -1852,6 +1848,12 @@ input:focus-visible {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   white-space: pre-wrap;
+}
+
+.message-row.is-assistant .message-content,
+.message-content.is-user {
+  width: 90%;
+  max-width: 100%;
 }
 
 .message-actions {
