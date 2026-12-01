@@ -36,6 +36,7 @@ const ArtisanalCanvas = dynamic(
   () => import("@/components/ArtisanalCanvas").then((mod) => mod.ArtisanalCanvas),
   { ssr: false }
 );
+const PERSONALITY_STORAGE_KEY = "arun_ai_personality";
 
 export default function ChatPage() {
   return (
@@ -126,7 +127,8 @@ function ChatWorkspace() {
     const storedTheme = localStorage.getItem("arun_theme") as "dark" | "light" | null;
     const storedAccent = localStorage.getItem("arun_accent");
     const storedDisplayName = localStorage.getItem("arun_display_name")?.trim();
-    const storedPersonality = localStorage.getItem("arun_ai_personality") || "";
+    const storedPersonality =
+      localStorage.getItem(PERSONALITY_STORAGE_KEY) || "";
     const initialAccent: AccentColor =
       storedAccent === "red" ||
       storedAccent === "yellow" ||
@@ -180,9 +182,9 @@ function ChatWorkspace() {
 
     try {
       if (nextPersonality) {
-        localStorage.setItem("arun_ai_personality", nextPersonality);
+        localStorage.setItem(PERSONALITY_STORAGE_KEY, nextPersonality);
       } else {
-        localStorage.removeItem("arun_ai_personality");
+        localStorage.removeItem(PERSONALITY_STORAGE_KEY);
       }
       setPersonalityInstructions(nextPersonality);
       setPersonalityDraft(nextPersonality);
@@ -959,7 +961,8 @@ function ChatWorkspace() {
                         className="settings-personality-save"
                         onClick={handleSavePersonality}
                         disabled={
-                          personalityDraft.trim() === personalityInstructions
+                          personalityDraft.trim() === personalityInstructions &&
+                          personalitySaveStatus !== "too-long"
                         }
                       >
                         {t("savePersonality")}
