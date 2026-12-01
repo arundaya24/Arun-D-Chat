@@ -73,6 +73,16 @@ const translations = {
     accentYellow: "Kuning",
     accentBlue: "Biru",
     accentGray: "Abu-abu",
+    aiPersonality: "Kepribadian AI",
+    aiPersonalityDescription:
+      "Tulis gaya bicara atau karakter yang ingin digunakan AI di semua chat.",
+    aiPersonalityPlaceholder:
+      "Contoh: Jawab dengan santai, ramah, dan ringkas. Gunakan sapaan aku/kamu.",
+    characters: "karakter",
+    savePersonality: "Simpan kepribadian",
+    personalitySaved: "Kepribadian tersimpan dan akan digunakan di semua chat.",
+    personalitySaveFailed: "Kepribadian gagal disimpan. Coba lagi.",
+    personalityTooLong: "Kepribadian AI maksimal 4000 karakter.",
     language: "Bahasa",
     chooseLanguage: "Pilih bahasa aplikasi",
     indonesian: "Bahasa Indonesia",
@@ -253,6 +263,16 @@ const translations = {
     accentYellow: "Yellow",
     accentBlue: "Blue",
     accentGray: "Gray",
+    aiPersonality: "AI personality",
+    aiPersonalityDescription:
+      "Set the tone or character the AI should use in all chats.",
+    aiPersonalityPlaceholder:
+      "Example: Be casual, friendly, and concise. Call me by my first name.",
+    characters: "characters",
+    savePersonality: "Save personality",
+    personalitySaved: "Personality saved and will be used in all chats.",
+    personalitySaveFailed: "Could not save personality. Please try again.",
+    personalityTooLong: "AI personality is limited to 4,000 characters.",
     language: "Language",
     chooseLanguage: "Choose app language",
     indonesian: "Indonesian",

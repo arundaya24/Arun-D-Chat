@@ -24,6 +24,7 @@ import {
 } from "@/lib/chat/database";
 import { generateFastTitle } from "@/lib/utils";
 import { AIModelOption } from "@/types";
+import { MAX_PERSONALITY_INSTRUCTIONS_LENGTH } from "@/lib/ai/personality";
 
 export const maxDuration = 60;
 
@@ -268,7 +269,32 @@ export async function POST(req: Request) {
       clientContext,
       editedMessage = false,
       modelId: requestedModelId,
+      personalityInstructions: rawPersonalityInstructions,
     } = body;
+
+    if (
+      rawPersonalityInstructions !== undefined &&
+      typeof rawPersonalityInstructions !== "string"
+    ) {
+      return NextResponse.json(
+        { error: "Pengaturan kepribadian AI tidak valid." },
+        { status: 400 }
+      );
+    }
+
+    const personalityInstructions =
+      typeof rawPersonalityInstructions === "string"
+        ? rawPersonalityInstructions.trim()
+        : "";
+    if (
+      personalityInstructions.length >
+      MAX_PERSONALITY_INSTRUCTIONS_LENGTH
+    ) {
+      return NextResponse.json(
+        { error: "Kepribadian AI maksimal 4000 karakter." },
+        { status: 400 }
+      );
+    }
 
     const rawMessages = Array.isArray(messages) ? messages : [];
     const validMessages = rawMessages
@@ -323,7 +349,8 @@ export async function POST(req: Request) {
     const relevantMemories = await retrieveRelevantMemories(userPrompt, userId);
     const systemPrompt = buildAugmentedSystemPrompt(
       relevantMemories,
-      effectiveContext
+      effectiveContext,
+      personalityInstructions
     );
 
     const effectiveChatId = chatId || body.conversationId;

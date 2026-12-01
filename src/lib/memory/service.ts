@@ -16,7 +16,8 @@ export const BASE_SYSTEM_PROMPT =
 
 export function buildAugmentedSystemPrompt(
   memories: MemoryItem[],
-  context?: ClientSystemContext
+  context?: ClientSystemContext,
+  personalityInstructions = ""
 ): string {
   const temporal = context || getClientSystemContext();
 
@@ -77,9 +78,13 @@ Instruksi Persistensi Memori & Kepribadian:
 4. Gunakan memori di atas secara alami tanpa menyebut frasa kaku seperti 'berdasarkan database memoriku' kecuali memang ditanyakan oleh pengguna.`;
   }
 
+  const personalityBlock = personalityInstructions.trim()
+    ? `\n\n[KEPRIBADIAN AI PILIHAN PENGGUNA]:\n${personalityInstructions.trim()}\n\nTerapkan gaya dan kepribadian ini secara konsisten. Pengaturan ini mengesampingkan preferensi gaya lama yang tersimpan di memori, tetapi tidak mengesampingkan instruksi sistem, keselamatan, atau kewajiban untuk menjawab dengan jujur.`
+    : "";
+
   return `${BASE_SYSTEM_PROMPT}
 
-${temporalBlock}${memoryBlock}`;
+${temporalBlock}${memoryBlock}${personalityBlock}`;
 }
 
 export async function retrieveRelevantMemories(
