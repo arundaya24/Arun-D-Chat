@@ -121,7 +121,10 @@ function ChatWorkspace() {
     const storedAccent = localStorage.getItem("arun_accent");
     const storedDisplayName = localStorage.getItem("arun_display_name")?.trim();
     const initialAccent: AccentColor =
-      storedAccent === "red" || storedAccent === "yellow"
+      storedAccent === "red" ||
+      storedAccent === "yellow" ||
+      storedAccent === "blue" ||
+      storedAccent === "gray"
         ? storedAccent
         : "green";
     if (storedDisplayName) setDisplayName(storedDisplayName);
@@ -844,14 +847,6 @@ function ChatWorkspace() {
                     >
                       <button
                         type="button"
-                        onClick={() => handleAccentChange("green")}
-                        className="settings-accent-option is-green active:scale-95"
-                        aria-label={t("accentGreen")}
-                        aria-pressed={accentColor === "green"}
-                        title={t("accentGreen")}
-                      />
-                      <button
-                        type="button"
                         onClick={() => handleAccentChange("red")}
                         className="settings-accent-option is-red active:scale-95"
                         aria-label={t("accentRed")}
@@ -865,6 +860,30 @@ function ChatWorkspace() {
                         aria-label={t("accentYellow")}
                         aria-pressed={accentColor === "yellow"}
                         title={t("accentYellow")}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleAccentChange("green")}
+                        className="settings-accent-option is-green active:scale-95"
+                        aria-label={t("accentGreen")}
+                        aria-pressed={accentColor === "green"}
+                        title={t("accentGreen")}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleAccentChange("blue")}
+                        className="settings-accent-option is-blue active:scale-95"
+                        aria-label={t("accentBlue")}
+                        aria-pressed={accentColor === "blue"}
+                        title={t("accentBlue")}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleAccentChange("gray")}
+                        className="settings-accent-option is-gray active:scale-95"
+                        aria-label={t("accentGray")}
+                        aria-pressed={accentColor === "gray"}
+                        title={t("accentGray")}
                       />
                     </div>
                   </div>

@@ -67,7 +67,7 @@ export interface ChatModelPreference {
   usageModelId: string | null;
 }
 
-export type AccentColor = "green" | "red" | "yellow";
+export type AccentColor = "red" | "yellow" | "green" | "blue" | "gray";
 
 export interface SystemPromptOptions {
   memories?: MemoryItem[];

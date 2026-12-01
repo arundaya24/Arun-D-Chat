@@ -94,6 +94,42 @@ html.light[data-accent="yellow"] {
   --color-btn-text: #ffffff;
 }
 
+html[data-accent="blue"] {
+  --color-accent-rgb: 59 130 246;
+  --color-accent: #3b82f6;
+  --color-accent-hover: #2563eb;
+  --color-accent-soft: #172a48;
+  --color-accent-text: #bfdbfe;
+  --color-btn-text: #ffffff;
+}
+
+html.light[data-accent="blue"] {
+  --color-accent-rgb: 37 99 235;
+  --color-accent: #2563eb;
+  --color-accent-hover: #1d4ed8;
+  --color-accent-soft: #dbeafe;
+  --color-accent-text: #1d4ed8;
+  --color-btn-text: #ffffff;
+}
+
+html[data-accent="gray"] {
+  --color-accent-rgb: 156 163 175;
+  --color-accent: #9ca3af;
+  --color-accent-hover: #d1d5db;
+  --color-accent-soft: #2b3038;
+  --color-accent-text: #e5e7eb;
+  --color-btn-text: #111827;
+}
+
+html.light[data-accent="gray"] {
+  --color-accent-rgb: 107 114 128;
+  --color-accent: #6b7280;
+  --color-accent-hover: #4b5563;
+  --color-accent-soft: #f3f4f6;
+  --color-accent-text: #4b5563;
+  --color-btn-text: #ffffff;
+}
+
 .artisanal-canvas-container {
   position: fixed;
   inset: 0;
@@ -747,6 +783,14 @@ input:focus-visible {
 
 .settings-accent-option.is-yellow {
   --swatch-color: #eab308;
+}
+
+.settings-accent-option.is-blue {
+  --swatch-color: #3b82f6;
+}
+
+.settings-accent-option.is-gray {
+  --swatch-color: #9ca3af;
 }
 
 .settings-accent-option:hover {
