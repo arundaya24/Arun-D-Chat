@@ -1622,8 +1622,15 @@ input:focus-visible {
   background-color: var(--color-surface-raised);
 }
 
+.ai-settings-select-row select {
+  color: var(--color-ink);
+  color-scheme: inherit;
+  line-height: 1.4;
+}
+
 .ai-settings-select-row option {
-  color: #111;
+  background-color: var(--color-surface-raised);
+  color: var(--color-ink);
 }
 
 .ai-settings-toggle {
