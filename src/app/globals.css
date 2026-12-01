@@ -1852,8 +1852,8 @@ input:focus-visible {
 
 .message-row.is-assistant .message-content,
 .message-content.is-user {
-  width: 90%;
-  max-width: 100%;
+  width: fit-content;
+  max-width: 90%;
 }
 
 .message-actions {
