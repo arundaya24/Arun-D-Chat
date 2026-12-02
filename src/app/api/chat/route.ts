@@ -448,7 +448,7 @@ export async function POST(req: Request) {
       requestedModelId !== selectedModel.id
         ? requestedModelId
         : undefined;
-    let primed: PrimedStream;
+    let primed: PrimedStream | null = null;
 
     try {
       primed = await primeStream(
@@ -460,31 +460,38 @@ export async function POST(req: Request) {
         finishForModel(activeModel)
       );
     } catch (primaryError) {
-      const backupModel = settings.fallbackEnabled
-        ? catalog.models.find(
-            (model) => model.provider !== selectedModel.provider
-          )
-        : undefined;
-      if (!backupModel || !isRetryableProviderError(primaryError)) {
-        const status = errorStatus(primaryError);
-        return NextResponse.json(
-          { error: publicProviderError(primaryError) },
-          { status: status === 400 ? 400 : 502 }
-        );
+      let fallbackError: unknown = primaryError;
+      const backupModels =
+        settings.fallbackEnabled && isRetryableProviderError(primaryError)
+          ? catalog.models.filter(
+              (model, index, availableModels) =>
+                model.provider !== selectedModel.provider &&
+                availableModels.findIndex(
+                  (candidate) => candidate.provider === model.provider
+                ) === index
+            )
+          : [];
+
+      for (const backupModel of backupModels) {
+        try {
+          const fallbackStream = await primeStream(
+            backupModel,
+            settings,
+            systemPrompt,
+            boundedMessages,
+            req.signal,
+            finishForModel(backupModel)
+          );
+          fallbackFrom = selectedModel.id;
+          primed = fallbackStream;
+          break;
+        } catch (error) {
+          fallbackError = error;
+          if (!isRetryableProviderError(error)) break;
+        }
       }
 
-      try {
-        activeModel = backupModel;
-        fallbackFrom = selectedModel.id;
-        primed = await primeStream(
-          activeModel,
-          settings,
-          systemPrompt,
-          boundedMessages,
-          req.signal,
-          finishForModel(activeModel)
-        );
-      } catch (fallbackError) {
+      if (!primed) {
         const status = errorStatus(fallbackError);
         return NextResponse.json(
           { error: publicProviderError(fallbackError) },

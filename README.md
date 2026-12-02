@@ -21,7 +21,7 @@ Arsitektur model chat mendukung Google Gemini, OpenAI, Anthropic Claude, Groq, d
 ## Fitur Utama
 
 - **Streaming Respon Real-Time**: Respon teks mengalir bertahap menggunakan protokol data stream dari Vercel AI SDK.
-- **Multi-Model & Multi-Provider**: Selector model per percakapan, katalog model aktif, indikator context window berdasarkan token usage provider, dan fallback satu kali sebelum token pertama dikirim.
+- **Multi-Model & Multi-Provider**: Selector model per percakapan, katalog model aktif, indikator context window berdasarkan token usage provider, dan fallback berurutan ke provider lain sebelum token pertama dikirim.
 - Label **Free/Paid** mengikuti tier yang dipublikasikan untuk model; label Free menandakan tersedianya tier gratis, bukan jaminan kuota atau biaya untuk setiap akun.
 - **Credential Backend Terenkripsi**: Key provider yang dimasukkan di Settings dienkripsi dengan AES-256-GCM sebelum disimpan.
 - **Tata Letak Percakapan Asimetris**: Pesan pengguna berada di sisi kanan dengan bubble yang menyesuaikan panjang teks, sedangkan respon AI berada di sisi kiri dengan ruang baca penuh.
@@ -196,7 +196,7 @@ npm start
 
 ## Endpoint API
 
-- `POST /api/chat`: Memilih provider/model aktif, mengambil konteks memori via RAG, melakukan streaming, mengukur usage, dan mencoba maksimal satu fallback provider sebelum output dimulai.
+- `POST /api/chat`: Memilih provider/model aktif, mengambil konteks memori via RAG, melakukan streaming, mengukur usage, dan mencoba provider lain yang tersedia secara berurutan sebelum output dimulai.
 - `GET /api/ai/models`: Mengambil katalog model aktif yang didukung oleh key server.
 - `GET/PUT/PATCH/DELETE/POST /api/ai/settings`: Mengelola status provider, credential, default model, fallback, dan tes koneksi; memerlukan header `x-ai-settings-password`.
 - `GET/PUT /api/chats/:id/model`: Mengambil/menyimpan pilihan model dan token usage per percakapan.

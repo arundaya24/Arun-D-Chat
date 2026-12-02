@@ -184,7 +184,7 @@ export function ChatInput({
         <button
           type="button"
           onClick={onScrollToLatest}
-          className="scroll-to-latest active:scale-95"
+          className="scroll-to-latest"
           title={t("jumpToLatest")}
           aria-label={t("jumpToLatest")}
         >

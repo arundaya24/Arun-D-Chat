@@ -1822,12 +1822,19 @@ input:focus-visible {
   pointer-events: auto;
   transition:
     background-color var(--duration-ui) var(--ease-ui),
-    color var(--duration-ui) var(--ease-ui);
+    color var(--duration-ui) var(--ease-ui),
+    box-shadow var(--duration-ui) var(--ease-ui);
 }
 
 .scroll-to-latest:hover {
   background: var(--color-surface-hover);
   color: var(--color-accent-text);
+}
+
+.scroll-to-latest:active {
+  background: var(--color-accent);
+  color: var(--color-btn-text);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 24%);
 }
 
 .chat-submit-active {

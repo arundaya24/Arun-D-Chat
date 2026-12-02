@@ -28,6 +28,8 @@ interface OpenRouterEntry {
 
 export const AI_MODEL_PROVIDERS: AIProvider[] = [
   "google",
+  "openai",
+  "anthropic",
   "groq",
   "openrouter",
 ];
