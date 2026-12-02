@@ -1885,6 +1885,31 @@ input:focus-visible {
   letter-spacing: 0.02em;
 }
 
+.web-search-status {
+  display: flex;
+  width: min(100%, 736px);
+  min-height: 38px;
+  align-items: center;
+  gap: 9px;
+  margin: 0 auto 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-raised);
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.web-search-spinner {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
 .message-stack {
   position: relative;
   width: min(100%, 736px);
@@ -1968,6 +1993,74 @@ input:focus-visible {
   line-height: 1.75;
   font-style: normal;
   overflow-wrap: break-word;
+}
+
+.web-sources {
+  width: min(100%, 680px);
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-surface-raised) 72%, transparent);
+}
+
+.web-sources-title {
+  margin: 0 0 9px;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.web-sources-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.web-source-card {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+}
+
+.web-source-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.web-source-link:hover {
+  color: var(--color-accent-text);
+  text-decoration: underline;
+}
+
+.web-source-url,
+.web-source-date {
+  overflow: hidden;
+  color: var(--color-subtle);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.web-source-snippet {
+  margin: 3px 0 0;
+  color: var(--color-muted);
+  font-size: 11px;
+  line-height: 1.55;
 }
 
 .message-row.is-assistant .message-content {

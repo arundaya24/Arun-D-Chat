@@ -543,7 +543,10 @@ export async function POST(req: Request) {
     const shouldSearch =
       webUrls.length === 0 && shouldSearchWeb(userPrompt);
     const searchOutcome = shouldSearch
-      ? await searchWeb(userPrompt, req.headers.get("accept-language") || "")
+      ? await searchWeb(
+          userPrompt,
+          req.headers.get("accept-language") || undefined
+        )
       : { sources: [], status: "empty" as const };
     const webPageContext = formatWebPageContext(webPages);
     const webSearchContext = formatWebSearchContext(searchOutcome.sources);

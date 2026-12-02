@@ -14,19 +14,23 @@ import {
   User,
   Copy,
   Check,
+  ExternalLink,
   Pencil,
   RotateCcw,
   MessageCircle,
   Lightbulb,
   ListChecks,
+  Search,
 } from "lucide-react";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { useLanguage } from "./LanguageProvider";
+import { extractWebSearchSources } from "@/lib/web/search-common";
 
 interface ChatAreaProps {
   messages: Message[];
   displayName: string;
   isLoading: boolean;
+  isSearchingWeb?: boolean;
   isMessagesLoading?: boolean;
   activeChatId?: string | null;
   onSendPreset: (text: string) => void;
@@ -46,6 +50,7 @@ export const ChatArea = React.memo(function ChatArea({
   messages,
   displayName,
   isLoading,
+  isSearchingWeb = false,
   isMessagesLoading,
   activeChatId,
   onSendPreset,
@@ -188,6 +193,13 @@ export const ChatArea = React.memo(function ChatArea({
       onScroll={handleScroll}
       className="chat-scroll"
     >
+      {isSearchingWeb && (
+        <div className="web-search-status" role="status" aria-live="polite">
+          <Search size={15} aria-hidden="true" />
+          <span>{t("searchingWeb")}</span>
+          <span className="web-search-spinner" aria-hidden="true" />
+        </div>
+      )}
       {errorMessage && (
         <div role="alert" className="chat-error-banner">
           <span>{errorMessage}</span>
@@ -214,6 +226,10 @@ export const ChatArea = React.memo(function ChatArea({
         <div className="message-stack">
           {messages.map((message, index) => {
             const isUser = message.role === "user";
+            const searchMetadata = isUser
+              ? { content: message.content, sources: [] }
+              : extractWebSearchSources(message.content);
+            const visibleContent = searchMetadata.content;
             const isLastAssistant =
               !isUser && index === messages.length - 1;
 
@@ -301,18 +317,52 @@ export const ChatArea = React.memo(function ChatArea({
                         </div>
                       </div>
                     ) : isUser ? (
-                      message.content
+                      visibleContent
                     ) : (
-                      <MarkdownRenderer content={message.content} />
+                      <MarkdownRenderer content={visibleContent} />
                     )}
                   </div>
+
+                  {!isUser && searchMetadata.sources.length > 0 && (
+                    <section
+                      className="web-sources"
+                      aria-label={t("webSources")}
+                    >
+                      <h3 className="web-sources-title">{t("webSources")}</h3>
+                      <ol className="web-sources-list">
+                        {searchMetadata.sources.map((source, sourceIndex) => (
+                          <li
+                            className="web-source-card"
+                            key={`${source.url}-${sourceIndex}`}
+                          >
+                            <a
+                              className="web-source-link"
+                              href={source.url}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <span>{source.title}</span>
+                              <ExternalLink size={13} aria-hidden="true" />
+                            </a>
+                            <span className="web-source-url">{source.url}</span>
+                            {source.publishedDate && (
+                              <span className="web-source-date">
+                                {t("published")}: {source.publishedDate}
+                              </span>
+                            )}
+                            <p className="web-source-snippet">{source.snippet}</p>
+                          </li>
+                        ))}
+                      </ol>
+                    </section>
+                  )}
 
                   {isUser &&
                     editingMessageIndex !== index &&
                     !isLoading &&
                     !isMessagesLoading && (
                       <div className="message-actions is-user">
-                        <CopyMessageButton content={message.content} />
+                        <CopyMessageButton content={visibleContent} />
                         <button
                           type="button"
                           onClick={() => {
@@ -332,7 +382,7 @@ export const ChatArea = React.memo(function ChatArea({
 
                   {!isUser && (
                     <div className="message-actions">
-                      <CopyMessageButton content={message.content} />
+                      <CopyMessageButton content={visibleContent} />
                       {isLastAssistant && !isLoading && (
                         <button
                           type="button"

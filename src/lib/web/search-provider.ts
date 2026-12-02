@@ -25,7 +25,7 @@ export type WebSearchOutcome = {
 
 export async function searchWeb(
   query: string,
-  language: string
+  acceptLanguage?: string
 ): Promise<WebSearchOutcome> {
   const apiKey = process.env.TAVILY_API_KEY?.trim();
   if (!apiKey) return { sources: [], status: "not_configured" };
@@ -34,6 +34,10 @@ export async function searchWeb(
   const timeout = setTimeout(() => controller.abort(), SEARCH_TIMEOUT_MS);
 
   try {
+    const language = acceptLanguage
+      ?.split(",")[0]
+      ?.split("-")[0]
+      ?.toLowerCase();
     const response = await fetch(TAVILY_API_URL, {
       method: "POST",
       headers: {
@@ -48,6 +52,8 @@ export async function searchWeb(
         max_results: MAX_SEARCH_RESULTS,
         include_answer: false,
         include_raw_content: false,
+        include_published_date: true,
+        ...(language && /^[a-z]{2}$/.test(language) ? { language } : {}),
       }),
       signal: controller.signal,
       cache: "no-store",
@@ -113,7 +119,7 @@ export async function searchWeb(
   }
 }
 
-interface SearchCandidate extends WebSearchSource {}
+type SearchCandidate = WebSearchSource;
 
 function isTavilyResult(value: unknown): value is TavilySearchResult {
   return typeof value === "object" && value !== null;

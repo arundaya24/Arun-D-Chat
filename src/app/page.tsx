@@ -23,6 +23,7 @@ import type {
 import { getClientSystemContext } from "@/lib/client-context";
 import { generateFastTitle } from "@/lib/utils";
 import { MAX_PERSONALITY_INSTRUCTIONS_LENGTH } from "@/lib/ai/personality";
+import { shouldSearchWeb } from "@/lib/web/search-common";
 import {
   Brain,
   ChevronRight,
@@ -73,6 +74,7 @@ function ChatWorkspace() {
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
+  const [isSearchingWeb, setIsSearchingWeb] = useState(false);
 
   const isSubmittingRef = useRef(false);
   const isEditingMessageRef = useRef(false);
@@ -342,6 +344,7 @@ function ChatWorkspace() {
       personalityInstructions,
     },
     onResponse: (response) => {
+      setIsSearchingWeb(false);
       const modelId = response.headers.get("x-arun-model-id");
       const fallbackFrom = response.headers.get("x-arun-fallback-from");
       if (modelId) setSelectedModelId(modelId);
@@ -357,6 +360,7 @@ function ChatWorkspace() {
       }
     },
     onFinish: () => {
+      setIsSearchingWeb(false);
       setErrorMessage(null);
       loadMemoryCount();
       loadChats();
@@ -379,6 +383,11 @@ function ChatWorkspace() {
                 contextLimit: data.contextLimit,
                 modelId: data.usageModelId,
               });
+
+              const handleStop = useCallback(() => {
+                setIsSearchingWeb(false);
+                stop();
+              }, [stop]);
             }
           })
           .catch((error) =>
@@ -393,6 +402,7 @@ function ChatWorkspace() {
       }, 2200);
     },
     onError: (err) => {
+      setIsSearchingWeb(false);
       console.warn("Kesalahan streaming AI:", err);
       let msg = err.message || t("chatCommunicationError");
       try {
@@ -428,6 +438,7 @@ function ChatWorkspace() {
     async (chatId: string) => {
       if (isEditingMessageRef.current) return;
       if (chatId === activeChatIdRef.current && !isMessagesLoading) return;
+      setIsSearchingWeb(false);
 
       if (isLoading) {
         stop();
@@ -529,6 +540,7 @@ function ChatWorkspace() {
 
   const handleNewChat = useCallback(() => {
     if (isEditingMessageRef.current) return;
+    setIsSearchingWeb(false);
     if (isLoading) {
       stop();
     }
@@ -640,6 +652,7 @@ function ChatWorkspace() {
 
     setErrorMessage(null);
     setContextUsage(null);
+    setIsSearchingWeb(shouldSearchWeb(prompt));
     const clientContext = getClientSystemContext();
 
     if (activeChatId) {
@@ -719,6 +732,10 @@ function ChatWorkspace() {
         );
       } catch (err) {
         console.error("Gagal mengirim prompt:", err);
+        setIsSearchingWeb(false);
+        setErrorMessage(
+          err instanceof Error ? err.message : t("chatCommunicationError")
+        );
       } finally {
         isSubmittingRef.current = false;
       }
@@ -737,10 +754,15 @@ function ChatWorkspace() {
     setContextUsage,
     setErrorMessage,
     setInput,
+    t,
   ]);
 
   const handleReload = useCallback(() => {
     if (isLoading || !activeChatId) return;
+    const lastUserPrompt =
+      [...messages].reverse().find((message) => message.role === "user")
+        ?.content || "";
+    setIsSearchingWeb(shouldSearchWeb(lastUserPrompt));
     setContextUsage(null);
     reload({
       body: {
@@ -754,6 +776,7 @@ function ChatWorkspace() {
   }, [
     activeChatId,
     isLoading,
+    messages,
     personalityInstructions,
     reload,
     selectedModelId,
@@ -808,6 +831,7 @@ function ChatWorkspace() {
       setMessages(updatedMessages);
       setErrorMessage(null);
       setContextUsage(null);
+      setIsSearchingWeb(shouldSearchWeb(editedContent));
 
       void reload({
         body: {
@@ -820,6 +844,7 @@ function ChatWorkspace() {
         },
       });
     } catch (error) {
+      setIsSearchingWeb(false);
       console.error("Gagal mengedit pesan:", error);
       throw error instanceof Error ? error : new Error(t("editMessageFailed"));
     } finally {
@@ -1087,6 +1112,7 @@ function ChatWorkspace() {
             messages={messages}
             displayName={displayName || t("defaultUserName")}
             isLoading={isLoading}
+            isSearchingWeb={isSearchingWeb}
             isMessagesLoading={isMessagesLoading}
             activeChatId={activeChatId}
             onSendPreset={handleSendPreset}
@@ -1104,7 +1130,7 @@ function ChatWorkspace() {
               handleInputChange={handleInputChange}
               handleSubmit={handleChatSubmit}
               isLoading={isLoading}
-              stop={stop}
+              stop={handleStop}
               showScrollToLatest={showScrollToLatest}
               onScrollToLatest={handleScrollToLatest}
               models={models}
