@@ -436,7 +436,18 @@ export function linkifyVerifiedUrls(
     const index = preservedLinks.push(markdown) - 1;
     return `\uE000${index}\uE001`;
   };
-  const withSafeMarkdownLinks = text.replace(
+  const withProtectedCode = text
+    .replace(/```[^\n]*\n([\s\S]*?)\n```/g, (block, content: string) => {
+      const address = content.trim();
+      const href = verified.get(normalize(toHttpUrl(address)) || "");
+      return href ? preserve(`[${address}](<${href}>)`) : preserve(block);
+    })
+    .replace(/(`+)([^`\n]+?)\1/g, (codeSpan, _ticks: string, content: string) => {
+      const address = content.trim();
+      const href = verified.get(normalize(toHttpUrl(address)) || "");
+      return href ? preserve(`[${address}](<${href}>)`) : preserve(codeSpan);
+    });
+  const withSafeMarkdownLinks = withProtectedCode.replace(
     /!?\[([^\]]+)\]\(\s*<?(https?:\/\/[^)\s>]+)>?(?:\s+["'][^)]*["'])?\s*\)/gi,
     (match, label: string, rawUrl: string) => {
       const href = verified.get(normalize(rawUrl) || "");
