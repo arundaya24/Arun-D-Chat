@@ -21,7 +21,7 @@ Arsitektur model chat mendukung Google Gemini, OpenAI, Anthropic Claude, Groq, d
 ## Fitur Utama
 
 - **Streaming Respon Real-Time**: Respon teks mengalir bertahap menggunakan protokol data stream dari Vercel AI SDK.
-- **Konteks Halaman Web**: Hingga tiga URL HTTP/HTTPS publik di pesan terbaru dibaca di server; teks halaman menjadi sumber jawaban dan URL sumber dapat dikutip.
+- **Konteks Halaman Web**: Hingga tiga URL HTTP/HTTPS publik di pesan terbaru dibaca di server; tautan ke sumber yang berhasil dibaca otomatis ditambahkan di akhir balasan.
 - **Multi-Model & Multi-Provider**: Selector model per percakapan, katalog model aktif, indikator context window berdasarkan token usage provider, dan fallback berurutan ke provider lain sebelum token pertama dikirim.
 - Label **Free/Paid** mengikuti tier yang dipublikasikan untuk model; label Free menandakan tersedianya tier gratis, bukan jaminan kuota atau biaya untuk setiap akun.
 - **Credential Backend Terenkripsi**: Key provider yang dimasukkan di Settings dienkripsi dengan AES-256-GCM sebelum disimpan.
