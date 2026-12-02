@@ -30,9 +30,12 @@ export function extractWebUrls(messages: string[]): string[] {
   const urls = new Set<string>();
 
   for (const message of messages) {
-    const matches = message.match(/https?:\/\/[^\s<>"'`]+/gi) || [];
+    const matches = message.match(/(?:https?:\/\/|www\.)[^\s<>"'`]+/gi) || [];
     for (const match of matches) {
-      const url = match.replace(/[),.!?;:\]]+$/, "");
+      const trimmedMatch = match.replace(/[),.!?;:\]]+$/, "");
+      const url = /^www\./i.test(trimmedMatch)
+        ? `https://${trimmedMatch}`
+        : trimmedMatch;
       if (url.length <= MAX_URL_LENGTH) urls.add(url);
       if (urls.size >= MAX_URLS) return Array.from(urls);
     }
@@ -331,9 +334,19 @@ async function verifyPublicWebUrl(value: string): Promise<WebPageResult> {
 
     for (let redirects = 0; ; redirects += 1) {
       const address = await resolvePublicIPv4(target.hostname);
-      let response = await requestPage(target, address, signal, "HEAD");
+      let response: PageResponse;
+      try {
+        response = await requestPage(target, address, signal, "HEAD");
+      } catch {
+        response = await requestPage(target, address, signal, "GET");
+      }
 
-      if (response.statusCode === 405 || response.statusCode === 501) {
+      if (
+        response.statusCode === 400 ||
+        response.statusCode === 403 ||
+        response.statusCode === 405 ||
+        response.statusCode === 501
+      ) {
         response = await requestPage(target, address, signal, "GET");
       }
 
@@ -397,6 +410,6 @@ export function removeGeneratedLinks(text: string): string {
     .replace(/!?\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/^\s{0,3}\[[^\]]+\]:\s*\S+.*$/gm, "")
     .replace(/<https?:\/\/[^>\s]+>/gi, "")
-    .replace(/https?:\/\/[^\s<>()]+/gi, "")
+    .replace(/(?:https?:\/\/|www\.)[^\s<>()]+/gi, "")
     .trim();
 }

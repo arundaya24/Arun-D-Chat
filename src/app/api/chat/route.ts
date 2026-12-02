@@ -218,8 +218,8 @@ async function primeStream(
 
 function createStreamResponse(
   primed: PrimedStream,
-  fallbackFrom?: string,
-  finalizeText: (text: string) => Promise<string>
+  finalizeText: (text: string) => Promise<string>,
+  fallbackFrom?: string
 ): Response {
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
@@ -423,7 +423,32 @@ export async function POST(req: Request) {
       relevantMemories,
       effectiveContext,
       personalityInstructions
-    )}${webInstructions}`;
+    )}\n\nJangan mengarang URL. Tautan yang kamu berikan akan diverifikasi sebelum ditampilkan; hanya tautan yang berhasil diakses yang akan disertakan sebagai tautan klik.${
+      webInstructions
+    }`;
+    const finalizedResponseCache = new Map<string, Promise<string>>();
+    const finalizeResponseText = (text: string): Promise<string> => {
+      const cached = finalizedResponseCache.get(text);
+      if (cached) return cached;
+
+      const finalized = (async () => {
+        const sourceUrls = new Set(
+          webPages.filter((page) => !page.error).map((page) => page.url)
+        );
+        const generatedUrls = extractWebUrls([text]).filter(
+          (url) => !sourceUrls.has(url)
+        );
+        const verifiedGeneratedLinks = await verifyPublicWebUrls(generatedUrls);
+        const citations = formatSourceCitation([
+          ...webPages,
+          ...verifiedGeneratedLinks,
+        ]);
+        const answer = removeGeneratedLinks(text);
+        return `${answer}${citations}`;
+      })();
+      finalizedResponseCache.set(text, finalized);
+      return finalized;
+    };
 
     const effectiveChatId = chatId || body.conversationId;
     if (
@@ -442,10 +467,7 @@ export async function POST(req: Request) {
     const finishForModel = (model: AIModelOption) =>
       async ({ text, usage }: { text: string; usage: { promptTokens: number; completionTokens: number } }) => {
         const validText = typeof text === "string" ? text.trim() : "";
-        const safeText = webUrls.length
-          ? removeGeneratedLinks(validText)
-          : validText;
-        const responseText = `${safeText}${sourceCitation}`;
+        const responseText = await finalizeResponseText(validText);
         if (effectiveChatId && validText.length > 0) {
           try {
             if (editedMessage === true) {
@@ -502,7 +524,11 @@ export async function POST(req: Request) {
           }
         }
 
-        if (validText.length > 0 && webPages.length === 0) {
+        if (
+          validText.length > 0 &&
+          webPages.length === 0 &&
+          extractWebUrls([validText]).length === 0
+        ) {
           void extractAndSaveMemories(
             userPrompt,
             validText,
@@ -576,12 +602,7 @@ export async function POST(req: Request) {
       }
     }
 
-    return createStreamResponse(
-      primed,
-      fallbackFrom,
-      sourceCitation,
-      webUrls.length > 0
-    );
+    return createStreamResponse(primed, finalizeResponseText, fallbackFrom);
   } catch (error) {
     console.error("Error pada /api/chat:", publicProviderError(error));
     const status = errorStatus(error);
