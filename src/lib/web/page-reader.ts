@@ -157,10 +157,11 @@ function requestPage(
         response.on("error", reject);
         const statusCode = response.statusCode || 0;
         if (statusCode >= 300 && statusCode < 400) {
-          response.resume();
+          const headers = response.headers;
+          response.destroy();
           resolve({
             statusCode,
-            headers: response.headers,
+            headers,
             body: Buffer.alloc(0),
           });
           return;

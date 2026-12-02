@@ -21,7 +21,7 @@ Arsitektur model chat mendukung Google Gemini, OpenAI, Anthropic Claude, Groq, d
 ## Fitur Utama
 
 - **Streaming Respon Real-Time**: Respon teks mengalir bertahap menggunakan protokol data stream dari Vercel AI SDK.
-- **Konteks Halaman Web**: URL HTTP/HTTPS publik yang disertakan dalam pesan dibaca di server; teks halaman digunakan sebagai sumber jawaban dan URL sumber dapat dikutip.
+- **Konteks Halaman Web**: Hingga tiga URL HTTP/HTTPS publik di pesan terbaru dibaca di server; teks halaman menjadi sumber jawaban dan URL sumber dapat dikutip.
 - **Multi-Model & Multi-Provider**: Selector model per percakapan, katalog model aktif, indikator context window berdasarkan token usage provider, dan fallback berurutan ke provider lain sebelum token pertama dikirim.
 - Label **Free/Paid** mengikuti tier yang dipublikasikan untuk model; label Free menandakan tersedianya tier gratis, bukan jaminan kuota atau biaya untuk setiap akun.
 - **Credential Backend Terenkripsi**: Key provider yang dimasukkan di Settings dienkripsi dengan AES-256-GCM sebelum disimpan.
@@ -175,7 +175,7 @@ Jika Anda menghubungkan Supabase untuk fitur memori dan riwayat percakapan:
 - API key dari Settings tidak dikembalikan oleh API dan tidak disimpan di `localStorage`; backend mengenkripsinya dengan AES-256-GCM.
 - Jika `SUPABASE_SERVICE_ROLE_KEY` tersedia, ciphertext disimpan di tabel Supabase `ai_provider_settings`. Tanpa itu, ciphertext disimpan di `.data/ai_provider_settings.enc`. Di serverless/ephemeral host, gunakan Supabase agar pengaturan tidak hilang saat instance diganti.
 - Gemini tetap menggunakan `GOOGLE_GENERATIVE_AI_API_KEY` dari environment. Embedding memori memakai Google/OpenAI; jika hanya provider lain yang dikonfigurasi, chat/memory extraction tetap berjalan tetapi vector embedding membutuhkan key Google atau OpenAI.
-- Pembacaan web hanya mengambil teks halaman publik (maksimal tiga URL per percakapan, maksimal 1 MB per halaman). Alamat IP privat/internal, redirect ke alamat terlarang, tipe file nonteks, dan situs yang memerlukan login atau rendering JavaScript tidak didukung. Konten web diperlakukan sebagai sumber tidak tepercaya dan tidak disimpan sebagai memori.
+- Pembacaan web hanya mengambil teks halaman publik (maksimal tiga URL per pesan, maksimal 1 MB per halaman). Alamat IP privat/internal, redirect ke alamat terlarang, tipe file nonteks, dan situs yang memerlukan login atau rendering JavaScript tidak didukung. Konten web diperlakukan sebagai sumber tidak tepercaya, dikirim ke provider AI yang dipilih untuk menjawab, dan tidak disimpan sebagai memori.
 
 ### 5. Menjalankan Server Development
 
