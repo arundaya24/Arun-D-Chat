@@ -348,11 +348,7 @@ export async function POST(req: Request) {
       .reverse()
       .find((message) => message.role === "user");
     const userPrompt = lastUserMessage?.content || "";
-    const webUrls = extractWebUrls(
-      boundedMessages
-        .filter((message) => message.role === "user")
-        .map((message) => message.content)
-    );
+    const webUrls = extractWebUrls([userPrompt]);
     const webPages = await readPublicWebPages(webUrls);
     const webPageContext = formatWebPageContext(webPages);
     const modelMessages = [...boundedMessages];

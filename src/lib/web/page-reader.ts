@@ -1,7 +1,9 @@
 import { lookup as dnsLookup } from "dns/promises";
+import type { LookupAddress } from "dns";
 import { request as httpRequest } from "http";
 import { request as httpsRequest } from "https";
-import { isIP, LookupFunction } from "net";
+import { isIP, type LookupFunction } from "net";
+import { TextDecoder } from "util";
 import { load } from "cheerio";
 
 const MAX_URLS = 3;
@@ -32,11 +34,11 @@ export function extractWebUrls(messages: string[]): string[] {
     for (const match of matches) {
       const url = match.replace(/[),.!?;:\]]+$/, "");
       if (url.length <= MAX_URL_LENGTH) urls.add(url);
-      if (urls.size >= MAX_URLS) return [...urls];
+      if (urls.size >= MAX_URLS) return Array.from(urls);
     }
   }
 
-  return [...urls];
+  return Array.from(urls);
 }
 
 function isPublicIPv4(address: string): boolean {
@@ -108,22 +110,22 @@ async function resolvePublicIPv4(hostname: string): Promise<string> {
     throw new Error("Alamat tujuan bukan alamat publik.");
   }
 
-  let addresses: Awaited<ReturnType<typeof dnsLookup>>;
+  let address: string | undefined;
   try {
-    addresses = await dnsLookup(normalizedHost, {
+    const addresses: LookupAddress[] = await dnsLookup(normalizedHost, {
       all: true,
       family: 4,
       verbatim: true,
     });
+    address = addresses.find((entry) => isPublicIPv4(entry.address))?.address;
   } catch {
     throw new Error("Domain tidak dapat di-resolve ke alamat publik.");
   }
 
-  const address = addresses.find((entry) => isPublicIPv4(entry.address));
   if (!address) {
     throw new Error("Domain tidak memiliki alamat IPv4 publik yang dapat diakses.");
   }
-  return address.address;
+  return address;
 }
 
 function requestPage(
@@ -132,6 +134,13 @@ function requestPage(
   signal: AbortSignal
 ): Promise<PageResponse> {
   return new Promise((resolve, reject) => {
+    const pinnedLookup: LookupFunction = (_hostname, options, callback) => {
+      if (options.all) {
+        callback(null, [{ address, family: 4 }]);
+      } else {
+        callback(null, address, 4);
+      }
+    };
     const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(
       url,
       {
@@ -142,10 +151,10 @@ function requestPage(
           "User-Agent": "ArunDChat-PublicPageReader/1.0",
         },
         signal,
-        lookup: ((_hostname, _options, callback) =>
-          callback(null, address, 4)) as LookupFunction,
+        lookup: pinnedLookup,
       },
       (response) => {
+        response.on("error", reject);
         const statusCode = response.statusCode || 0;
         if (statusCode >= 300 && statusCode < 400) {
           response.resume();
@@ -181,7 +190,6 @@ function requestPage(
             body: Buffer.concat(chunks),
           });
         });
-        response.on("error", reject);
       }
     );
 
@@ -193,9 +201,17 @@ function requestPage(
 function extractPageContent(
   body: Buffer,
   contentType: string,
+  contentTypeHeader: string,
   url: URL
 ): { title: string; text: string } {
-  const rawText = body.toString("utf8");
+  const charset = /charset\s*=\s*["']?([^;"'\s]+)/i.exec(contentTypeHeader)?.[1];
+  let rawText: string;
+  try {
+    rawText = charset ? new TextDecoder(charset).decode(body) : body.toString("utf8");
+  } catch {
+    rawText = body.toString("utf8");
+  }
+
   if (contentType.startsWith("text/plain")) {
     return {
       title: url.hostname,
@@ -210,8 +226,9 @@ function extractPageContent(
     $("h1").first().text().trim() ||
     url.hostname;
   const mainContent = $("main, article").first();
-  const root = mainContent.length ? mainContent : $("body").length ? $("body") : $.root();
-  const text = root.text().replace(/\s+/g, " ").trim();
+  const bodyContent = $("body").text() || $("html").text();
+  const textSource = mainContent.length ? mainContent.text() : bodyContent;
+  const text = textSource.replace(/\s+/g, " ").trim();
 
   return {
     title: title.slice(0, 200),
@@ -220,7 +237,7 @@ function extractPageContent(
 }
 
 async function readPublicWebPage(value: string): Promise<WebPageResult> {
-  let target: URL;
+  let target: URL | null = null;
   try {
     target = validateUrl(value);
     const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
@@ -251,10 +268,17 @@ async function readPublicWebPage(value: string): Promise<WebPageResult> {
         throw new Error(`Halaman merespons dengan status ${response.statusCode}.`);
       }
 
-      const contentType = String(response.headers["content-type"] || "")
+      const contentTypeHeader = String(response.headers["content-type"] || "");
+      const contentType = contentTypeHeader
         .split(";")[0]
         .trim()
         .toLowerCase();
+      const contentEncoding = String(
+        response.headers["content-encoding"] || "identity"
+      ).toLowerCase();
+      if (contentEncoding !== "identity") {
+        throw new Error("Encoding halaman tidak didukung.");
+      }
       if (
         contentType !== "text/html" &&
         contentType !== "application/xhtml+xml" &&
@@ -263,7 +287,12 @@ async function readPublicWebPage(value: string): Promise<WebPageResult> {
         throw new Error("Tipe konten halaman tidak didukung.");
       }
 
-      const content = extractPageContent(response.body, contentType, target);
+      const content = extractPageContent(
+        response.body,
+        contentType,
+        contentTypeHeader,
+        target
+      );
       if (!content.text) {
         throw new Error("Tidak ditemukan teks yang dapat dibaca pada halaman.");
       }
