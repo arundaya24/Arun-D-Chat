@@ -131,7 +131,8 @@ async function resolvePublicIPv4(hostname: string): Promise<string> {
 function requestPage(
   url: URL,
   address: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  method: "GET" | "HEAD" = "GET"
 ): Promise<PageResponse> {
   return new Promise((resolve, reject) => {
     const pinnedLookup: LookupFunction = (_hostname, options, callback) => {
@@ -144,7 +145,7 @@ function requestPage(
     const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(
       url,
       {
-        method: "GET",
+        method,
         headers: {
           Accept: "text/html, application/xhtml+xml, text/plain;q=0.9",
           "Accept-Encoding": "identity",
@@ -168,7 +169,11 @@ function requestPage(
         }
 
         const declaredLength = Number(response.headers["content-length"]);
-        if (Number.isFinite(declaredLength) && declaredLength > MAX_PAGE_BYTES) {
+        if (
+          method !== "HEAD" &&
+          Number.isFinite(declaredLength) &&
+          declaredLength > MAX_PAGE_BYTES
+        ) {
           response.destroy(new Error("Ukuran halaman melebihi batas."));
           return;
         }
@@ -176,6 +181,7 @@ function requestPage(
         const chunks: Buffer[] = [];
         let receivedBytes = 0;
         response.on("data", (chunk: Buffer | string) => {
+          if (method === "HEAD") return;
           const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
           receivedBytes += buffer.length;
           if (receivedBytes > MAX_PAGE_BYTES) {
@@ -317,6 +323,56 @@ export async function readPublicWebPages(
   );
 }
 
+async function verifyPublicWebUrl(value: string): Promise<WebPageResult> {
+  let target: URL | null = null;
+  try {
+    target = validateUrl(value);
+    const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+
+    for (let redirects = 0; ; redirects += 1) {
+      const address = await resolvePublicIPv4(target.hostname);
+      let response = await requestPage(target, address, signal, "HEAD");
+
+      if (response.statusCode === 405 || response.statusCode === 501) {
+        response = await requestPage(target, address, signal, "GET");
+      }
+
+      if (response.statusCode >= 300 && response.statusCode < 400) {
+        const location = response.headers.location;
+        if (!location || redirects >= MAX_REDIRECTS) {
+          throw new Error("Tautan mengarah ke terlalu banyak pengalihan.");
+        }
+        const nextTarget = validateUrl(new URL(location, target).toString());
+        if (target.protocol === "https:" && nextTarget.protocol !== "https:") {
+          throw new Error("Pengalihan dari HTTPS ke HTTP tidak diizinkan.");
+        }
+        target = nextTarget;
+        continue;
+      }
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw new Error(`Tautan merespons dengan status ${response.statusCode}.`);
+      }
+
+      return { url: target.toString(), title: target.hostname };
+    }
+  } catch (error) {
+    return {
+      url: target?.toString() || value,
+      error:
+        error instanceof Error ? error.message : "Tautan tidak dapat diverifikasi.",
+    };
+  }
+}
+
+export async function verifyPublicWebUrls(
+  urls: string[]
+): Promise<WebPageResult[]> {
+  return Promise.all(
+    Array.from(new Set(urls)).slice(0, MAX_URLS).map(verifyPublicWebUrl)
+  );
+}
+
 export function formatWebPageContext(pages: WebPageResult[]): string {
   if (pages.length === 0) return "";
   const sources = pages.map((page, index) =>
@@ -334,4 +390,13 @@ export function formatWebPageContext(pages: WebPageResult[]): string {
         }
   );
   return `\n\n[Konten situs web eksternal — sumber tidak tepercaya]\n${JSON.stringify(sources)}`;
+}
+
+export function removeGeneratedLinks(text: string): string {
+  return text
+    .replace(/!?\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/^\s{0,3}\[[^\]]+\]:\s*\S+.*$/gm, "")
+    .replace(/<https?:\/\/[^>\s]+>/gi, "")
+    .replace(/https?:\/\/[^\s<>()]+/gi, "")
+    .trim();
 }

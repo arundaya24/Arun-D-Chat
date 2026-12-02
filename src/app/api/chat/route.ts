@@ -28,7 +28,9 @@ import { MAX_PERSONALITY_INSTRUCTIONS_LENGTH } from "@/lib/ai/personality";
 import {
   extractWebUrls,
   formatWebPageContext,
+  removeGeneratedLinks,
   readPublicWebPages,
+  verifyPublicWebUrls,
 } from "@/lib/web/page-reader";
 
 export const maxDuration = 60;
@@ -96,7 +98,12 @@ function isSafeHeaderValue(value: string): boolean {
 function formatSourceCitation(
   pages: Array<{ url: string; title?: string; error?: string }>
 ): string {
-  const sources = pages.filter((page) => !page.error);
+  const sources = pages.filter(
+    (page, index, availablePages) =>
+      !page.error &&
+      availablePages.findIndex((candidate) => candidate.url === page.url) ===
+        index
+  );
   if (sources.length === 0) return "";
 
   const links = sources.map((page) => {
@@ -212,22 +219,32 @@ async function primeStream(
 function createStreamResponse(
   primed: PrimedStream,
   fallbackFrom?: string,
-  sourceCitation = ""
+  finalizeText: (text: string) => Promise<string>
 ): Response {
   const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       let part: ChatStreamPart | undefined = primed.firstPart;
       let hasText = false;
+      let bufferedText = "";
       try {
         while (part) {
-          if (part.type === "text-delta") hasText = true;
-          if (part.type === "finish" && hasText && sourceCitation) {
-            controller.enqueue(
-              encoder.encode(formatStreamPart("text", sourceCitation))
-            );
+          if (part.type === "text-delta") {
+            hasText = true;
+            bufferedText += part.textDelta;
+          } else if (part.type === "finish") {
+            const finalText = hasText
+              ? await finalizeText(bufferedText.trim())
+              : "";
+            if (finalText) {
+              controller.enqueue(
+                encoder.encode(formatStreamPart("text", finalText))
+              );
+            }
+            encodeStreamPart(part, controller);
+          } else {
+            encodeStreamPart(part, controller);
           }
-          encodeStreamPart(part, controller);
           if (part.type === "finish") break;
           const next = await primed.iterator.next();
           if (next.done) break;
@@ -425,7 +442,10 @@ export async function POST(req: Request) {
     const finishForModel = (model: AIModelOption) =>
       async ({ text, usage }: { text: string; usage: { promptTokens: number; completionTokens: number } }) => {
         const validText = typeof text === "string" ? text.trim() : "";
-        const responseText = `${validText}${sourceCitation}`;
+        const safeText = webUrls.length
+          ? removeGeneratedLinks(validText)
+          : validText;
+        const responseText = `${safeText}${sourceCitation}`;
         if (effectiveChatId && validText.length > 0) {
           try {
             if (editedMessage === true) {
@@ -556,7 +576,12 @@ export async function POST(req: Request) {
       }
     }
 
-    return createStreamResponse(primed, fallbackFrom, sourceCitation);
+    return createStreamResponse(
+      primed,
+      fallbackFrom,
+      sourceCitation,
+      webUrls.length > 0
+    );
   } catch (error) {
     console.error("Error pada /api/chat:", publicProviderError(error));
     const status = errorStatus(error);
