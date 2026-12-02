@@ -12,6 +12,7 @@ const MAX_REDIRECTS = 3;
 const MAX_PAGE_BYTES = 1_000_000;
 const MAX_PAGE_TEXT_LENGTH = 12_000;
 const FETCH_TIMEOUT_MS = 12_000;
+const DNS_TIMEOUT_MS = 4_000;
 const WEB_ADDRESS_PATTERN =
   /(?:https?:\/\/|www\.)[^\s<>"'`]+|(?<![@\w.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>"'`]*)?/gi;
 
@@ -26,6 +27,22 @@ interface PageResponse {
   statusCode: number;
   headers: import("http").IncomingHttpHeaders;
   body: Buffer;
+}
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  message: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<T>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }
 
 export function extractWebUrls(messages: string[]): string[] {
@@ -120,11 +137,15 @@ async function resolvePublicIPv4(hostname: string): Promise<string> {
 
   let address: string | undefined;
   try {
-    const addresses: LookupAddress[] = await dnsLookup(normalizedHost, {
-      all: true,
-      family: 4,
-      verbatim: true,
-    });
+    const addresses: LookupAddress[] = await withTimeout(
+      dnsLookup(normalizedHost, {
+        all: true,
+        family: 4,
+        verbatim: true,
+      }),
+      DNS_TIMEOUT_MS,
+      "DNS resolution timeout."
+    );
     address = addresses.find((entry) => isPublicIPv4(entry.address))?.address;
   } catch {
     throw new Error("Domain tidak dapat di-resolve ke alamat publik.");

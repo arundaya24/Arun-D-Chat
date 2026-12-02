@@ -602,12 +602,12 @@ function ChatWorkspace() {
     }
   };
 
-  const handleSendPreset = (presetText: string) => {
+  const handleSendPreset = useCallback((presetText: string) => {
     setInput(presetText);
     setErrorMessage(null);
-  };
+  }, [setInput]);
 
-  const handleModelChange = async (modelId: string) => {
+  const handleModelChange = useCallback(async (modelId: string) => {
     if (isLoading) return;
     const chatId = activeChatIdRef.current;
     if (chatId) {
@@ -631,9 +631,9 @@ function ChatWorkspace() {
     setSelectedModelId(modelId);
     setContextUsage(null);
     setModelNotice(null);
-  };
+  }, [isLoading]);
 
-  const handleChatSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleChatSubmit = useCallback((event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const prompt = input.trim();
     if (!prompt || isLoading || isSubmittingRef.current || isMessagesLoading) return;
@@ -723,9 +723,23 @@ function ChatWorkspace() {
         isSubmittingRef.current = false;
       }
     })();
-  };
+  }, [
+    activeChatId,
+    append,
+    handleSubmit,
+    input,
+    isLoading,
+    isMessagesLoading,
+    personalityInstructions,
+    selectedModelId,
+    setActiveChatId,
+    setChats,
+    setContextUsage,
+    setErrorMessage,
+    setInput,
+  ]);
 
-  const handleReload = () => {
+  const handleReload = useCallback(() => {
     if (isLoading || !activeChatId) return;
     setContextUsage(null);
     reload({
@@ -737,9 +751,16 @@ function ChatWorkspace() {
         personalityInstructions,
       },
     });
-  };
+  }, [
+    activeChatId,
+    isLoading,
+    personalityInstructions,
+    reload,
+    selectedModelId,
+    setContextUsage,
+  ]);
 
-  const handleEditMessage = async (
+  const handleEditMessage = useCallback(async (
     messageIndex: number,
     originalContent: string,
     editedContent: string
@@ -804,7 +825,24 @@ function ChatWorkspace() {
     } finally {
       isEditingMessageRef.current = false;
     }
-  };
+  }, [
+    isLoading,
+    isMessagesLoading,
+    messages,
+    personalityInstructions,
+    reload,
+    selectedModelId,
+    setContextUsage,
+    setErrorMessage,
+    setMessages,
+    t,
+  ]);
+
+  const dismissChatError = useCallback(() => setErrorMessage(null), []);
+  const handleScrollToLatest = useCallback(
+    () => scrollToLatestRef.current(),
+    []
+  );
 
   const activeChatTitle =
     chats.find((chat) => chat.id === activeChatId)?.title || t("newChat");
@@ -1053,7 +1091,7 @@ function ChatWorkspace() {
             activeChatId={activeChatId}
             onSendPreset={handleSendPreset}
             errorMessage={errorMessage}
-            onDismissError={() => setErrorMessage(null)}
+            onDismissError={dismissChatError}
             onReload={handleReload}
             onEditMessage={handleEditMessage}
             onShowScrollToLatestChange={setShowScrollToLatest}
@@ -1068,7 +1106,7 @@ function ChatWorkspace() {
               isLoading={isLoading}
               stop={stop}
               showScrollToLatest={showScrollToLatest}
-              onScrollToLatest={() => scrollToLatestRef.current()}
+              onScrollToLatest={handleScrollToLatest}
               models={models}
               providerStatuses={providerStatuses}
               selectedModelId={selectedModelId}

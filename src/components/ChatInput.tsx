@@ -119,13 +119,15 @@ export function ChatInput({
   }, [isModelMenuOpen, selectedProvider]);
 
   useEffect(() => {
-    if (textareaRef.current) {
+    const frameId = requestAnimationFrame(() => {
+      if (!textareaRef.current) return;
       textareaRef.current.style.height = "auto";
       textareaRef.current.style.height = `${Math.min(
         textareaRef.current.scrollHeight,
         200
       )}px`;
-    }
+    });
+    return () => cancelAnimationFrame(frameId);
   }, [input]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {

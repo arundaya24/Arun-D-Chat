@@ -42,7 +42,7 @@ interface ChatAreaProps {
   onDismissError?: () => void;
 }
 
-export function ChatArea({
+export const ChatArea = React.memo(function ChatArea({
   messages,
   displayName,
   isLoading,
@@ -379,7 +379,7 @@ export function ChatArea({
       )}
     </div>
   );
-}
+});
 
 function CopyMessageButton({ content }: { content: string }) {
   const { t } = useLanguage();
