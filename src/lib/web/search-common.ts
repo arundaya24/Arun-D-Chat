@@ -6,13 +6,13 @@ export interface WebSearchSource {
 }
 
 const SEARCH_TERMS =
-  /\b(?:terkini|terbaru|saat ini|sekarang|hari ini|minggu ini|bulan ini|tahun ini|berita|kabar|harga|kurs|cuaca|jadwal|skor|hasil|rilis|update|tutorial|panduan|dokumentasi|docs?|referensi|rujukan|sumber|carikan|cari web|telusuri|search|latest|current|right now|today|this week|this month|this year|news|price|pricing|exchange rate|weather|schedule|score|release|documentation|reference|references|sources|tutorial|guide|look up|find online|how to)\b/i;
+  /\b(?:terkini|terbaru|saat ini|sekarang|hari ini|minggu ini|bulan ini|tahun ini|berita|kabar|harga|kurs|cuaca|jadwal|skor|hasil|rilis|update|tutorial|panduan|dokumentasi|docs?|referensi|rujukan|sumber|sitasi|carikan|cari web|telusuri|search|latest|current|right now|today|this week|this month|this year|news|price|pricing|exchange rate|weather|schedule|score|release|documentation|reference|references|sources|citation|citations|tutorial|guide|look up|find online|how to)\b/i;
 
 const HOW_TO_TERMS =
   /\b(?:bagaimana cara|cara (?:membuat|menggunakan|install|menginstal|memasang|setup|konfigurasi|deploy|membangun|memperbaiki)|how to)\b/i;
 
 const SEARCH_METADATA_PATTERN =
-  /\n*<!-- arun-web-sources:v1:([A-Za-z0-9_.!~*'()-]+) -->\s*$/;
+  /\n*<!-- arun-web-sources:v1:([A-Za-z0-9%_.!~*'()-]+) -->\s*$/;
 
 export function shouldSearchWeb(query: string): boolean {
   return /(?:https?:\/\/|www\.)/i.test(query) ||

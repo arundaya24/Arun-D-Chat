@@ -170,10 +170,37 @@ function linkifySearchCitationMarkers(
   text: string,
   sources: WebSearchSource[]
 ): string {
-  return text.replace(/\[\[(\d{1,2})\]\]/g, (marker, sourceNumber: string) => {
-    const source = sources[Number(sourceNumber) - 1];
-    return source ? `[${sourceNumber}](<${source.url}>)` : marker;
-  });
+  const protectedCode: string[] = [];
+  const preserve = (code: string) => {
+    const index = protectedCode.push(code) - 1;
+    return `\uE000${index}\uE001`;
+  };
+  return text
+    .replace(/```[\s\S]*?```/g, preserve)
+    .replace(/(`+)([^`\n]+?)\1/g, preserve)
+    .replace(/\[\[(\d{1,2})\]\]/g, (marker, sourceNumber: string) => {
+      const source = sources[Number(sourceNumber) - 1];
+      return source ? `[${sourceNumber}](<${source.url}>)` : marker;
+    })
+    .replace(/\uE000(\d+)\uE001/g, (_placeholder, index: string) =>
+      protectedCode[Number(index)] || ""
+    );
+}
+
+function ensureInlineSearchCitation(
+  text: string,
+  sources: WebSearchSource[]
+): string {
+  if (sources.length === 0) return text;
+  const visibleText = text
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/(`+)([^`\n]+?)\1/g, "");
+  const hasCitation = sources.some(
+    (source, index) =>
+      visibleText.includes(`[[${index + 1}]]`) ||
+      visibleText.includes(source.url)
+  );
+  return hasCitation ? text : `${text.trimEnd()} [[1]]`;
 }
 
 type ChatStreamPart = TextStreamPart<
@@ -570,7 +597,7 @@ export async function POST(req: Request) {
     const userAgentHeader = req.headers.get("user-agent") || undefined;
     const effectiveContext =
       clientContext || getClientSystemContext(userAgentHeader);
-    const relevantMemories = webUrls.length
+    const relevantMemories = webUrls.length || shouldSearch
       ? []
       : await retrieveMemoriesWithinTimeout(userPrompt, userId);
     const webInstructions = webUrls.length
@@ -607,7 +634,7 @@ export async function POST(req: Request) {
         );
         const verifiedGeneratedLinks = await verifyPublicWebUrls(generatedUrls);
         const citedAnswer = linkifySearchCitationMarkers(
-          text,
+          ensureInlineSearchCitation(text, searchOutcome.sources),
           searchOutcome.sources
         );
         const verifiedUrlMappings = [
@@ -723,6 +750,7 @@ export async function POST(req: Request) {
         if (
           validText.length > 0 &&
           webPages.length === 0 &&
+          !shouldSearch &&
           searchOutcome.sources.length === 0 &&
           extractWebUrls([validText]).length === 0
         ) {

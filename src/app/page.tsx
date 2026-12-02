@@ -383,11 +383,6 @@ function ChatWorkspace() {
                 contextLimit: data.contextLimit,
                 modelId: data.usageModelId,
               });
-
-              const handleStop = useCallback(() => {
-                setIsSearchingWeb(false);
-                stop();
-              }, [stop]);
             }
           })
           .catch((error) =>
@@ -417,6 +412,11 @@ function ChatWorkspace() {
       setErrorMessage(msg);
     },
   });
+
+  const handleStop = () => {
+    setIsSearchingWeb(false);
+    stop();
+  };
 
   useEffect(() => {
     void loadAIModels();
