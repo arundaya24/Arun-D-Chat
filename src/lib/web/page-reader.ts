@@ -1,0 +1,307 @@
+import { lookup as dnsLookup } from "dns/promises";
+import { request as httpRequest } from "http";
+import { request as httpsRequest } from "https";
+import { isIP, LookupFunction } from "net";
+import { load } from "cheerio";
+
+const MAX_URLS = 3;
+const MAX_URL_LENGTH = 2048;
+const MAX_REDIRECTS = 3;
+const MAX_PAGE_BYTES = 1_000_000;
+const MAX_PAGE_TEXT_LENGTH = 12_000;
+const FETCH_TIMEOUT_MS = 12_000;
+
+export interface WebPageResult {
+  url: string;
+  title?: string;
+  text?: string;
+  error?: string;
+}
+
+interface PageResponse {
+  statusCode: number;
+  headers: import("http").IncomingHttpHeaders;
+  body: Buffer;
+}
+
+export function extractWebUrls(messages: string[]): string[] {
+  const urls = new Set<string>();
+
+  for (const message of messages) {
+    const matches = message.match(/https?:\/\/[^\s<>"'`]+/gi) || [];
+    for (const match of matches) {
+      const url = match.replace(/[),.!?;:\]]+$/, "");
+      if (url.length <= MAX_URL_LENGTH) urls.add(url);
+      if (urls.size >= MAX_URLS) return [...urls];
+    }
+  }
+
+  return [...urls];
+}
+
+function isPublicIPv4(address: string): boolean {
+  const octets = address.split(".").map(Number);
+  if (
+    octets.length !== 4 ||
+    octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)
+  ) {
+    return false;
+  }
+
+  const [first, second, third] = octets;
+  return !(
+    first === 0 ||
+    first === 10 ||
+    first === 127 ||
+    (first === 100 && second >= 64 && second <= 127) ||
+    (first === 169 && second === 254) ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 0 && (third === 0 || third === 2)) ||
+    (first === 192 && second === 88 && third === 99) ||
+    (first === 192 && second === 168) ||
+    (first === 198 && (second === 18 || second === 19)) ||
+    (first === 198 && second === 51 && third === 100) ||
+    (first === 203 && second === 0 && third === 113) ||
+    first >= 224
+  );
+}
+
+function validateUrl(value: string): URL {
+  if (value.length > MAX_URL_LENGTH) {
+    throw new Error("URL terlalu panjang.");
+  }
+
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("URL tidak valid.");
+  }
+
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username ||
+    url.password ||
+    (url.port &&
+      url.port !== (url.protocol === "https:" ? "443" : "80"))
+  ) {
+    throw new Error("Hanya URL HTTP/HTTPS publik yang dapat dibaca.");
+  }
+
+  return url;
+}
+
+async function resolvePublicIPv4(hostname: string): Promise<string> {
+  const normalizedHost = hostname.toLowerCase().replace(/\.$/, "");
+  const ipVersion = isIP(normalizedHost);
+  if (ipVersion === 4) {
+    if (!isPublicIPv4(normalizedHost)) {
+      throw new Error("Alamat tujuan bukan alamat publik.");
+    }
+    return normalizedHost;
+  }
+  if (
+    ipVersion === 6 ||
+    !normalizedHost.includes(".") ||
+    /\.(?:localhost|local|internal|test|invalid)$/.test(normalizedHost)
+  ) {
+    throw new Error("Alamat tujuan bukan alamat publik.");
+  }
+
+  let addresses: Awaited<ReturnType<typeof dnsLookup>>;
+  try {
+    addresses = await dnsLookup(normalizedHost, {
+      all: true,
+      family: 4,
+      verbatim: true,
+    });
+  } catch {
+    throw new Error("Domain tidak dapat di-resolve ke alamat publik.");
+  }
+
+  const address = addresses.find((entry) => isPublicIPv4(entry.address));
+  if (!address) {
+    throw new Error("Domain tidak memiliki alamat IPv4 publik yang dapat diakses.");
+  }
+  return address.address;
+}
+
+function requestPage(
+  url: URL,
+  address: string,
+  signal: AbortSignal
+): Promise<PageResponse> {
+  return new Promise((resolve, reject) => {
+    const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(
+      url,
+      {
+        method: "GET",
+        headers: {
+          Accept: "text/html, application/xhtml+xml, text/plain;q=0.9",
+          "Accept-Encoding": "identity",
+          "User-Agent": "ArunDChat-PublicPageReader/1.0",
+        },
+        signal,
+        lookup: ((_hostname, _options, callback) =>
+          callback(null, address, 4)) as LookupFunction,
+      },
+      (response) => {
+        const statusCode = response.statusCode || 0;
+        if (statusCode >= 300 && statusCode < 400) {
+          response.resume();
+          resolve({
+            statusCode,
+            headers: response.headers,
+            body: Buffer.alloc(0),
+          });
+          return;
+        }
+
+        const declaredLength = Number(response.headers["content-length"]);
+        if (Number.isFinite(declaredLength) && declaredLength > MAX_PAGE_BYTES) {
+          response.destroy(new Error("Ukuran halaman melebihi batas."));
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        let receivedBytes = 0;
+        response.on("data", (chunk: Buffer | string) => {
+          const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          receivedBytes += buffer.length;
+          if (receivedBytes > MAX_PAGE_BYTES) {
+            response.destroy(new Error("Ukuran halaman melebihi batas."));
+            return;
+          }
+          chunks.push(buffer);
+        });
+        response.on("end", () => {
+          resolve({
+            statusCode,
+            headers: response.headers,
+            body: Buffer.concat(chunks),
+          });
+        });
+        response.on("error", reject);
+      }
+    );
+
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+function extractPageContent(
+  body: Buffer,
+  contentType: string,
+  url: URL
+): { title: string; text: string } {
+  const rawText = body.toString("utf8");
+  if (contentType.startsWith("text/plain")) {
+    return {
+      title: url.hostname,
+      text: rawText.replace(/\s+/g, " ").trim().slice(0, MAX_PAGE_TEXT_LENGTH),
+    };
+  }
+
+  const $ = load(rawText);
+  $("script, style, noscript, svg, iframe, canvas, form, nav, footer, header, aside, template").remove();
+  const title =
+    $("title").first().text().trim() ||
+    $("h1").first().text().trim() ||
+    url.hostname;
+  const mainContent = $("main, article").first();
+  const root = mainContent.length ? mainContent : $("body").length ? $("body") : $.root();
+  const text = root.text().replace(/\s+/g, " ").trim();
+
+  return {
+    title: title.slice(0, 200),
+    text: text.slice(0, MAX_PAGE_TEXT_LENGTH),
+  };
+}
+
+async function readPublicWebPage(value: string): Promise<WebPageResult> {
+  let target: URL;
+  try {
+    target = validateUrl(value);
+    const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+
+    for (let redirects = 0; ; redirects += 1) {
+      const address = await resolvePublicIPv4(target.hostname);
+      let response: PageResponse;
+      try {
+        response = await requestPage(target, address, signal);
+      } catch {
+        throw new Error("Halaman tidak merespons dalam batas waktu atau gagal dimuat.");
+      }
+
+      if (response.statusCode >= 300 && response.statusCode < 400) {
+        const location = response.headers.location;
+        if (!location || redirects >= MAX_REDIRECTS) {
+          throw new Error("Terlalu banyak pengalihan atau URL pengalihan tidak valid.");
+        }
+        const nextTarget = validateUrl(new URL(location, target).toString());
+        if (target.protocol === "https:" && nextTarget.protocol !== "https:") {
+          throw new Error("Pengalihan dari HTTPS ke HTTP tidak diizinkan.");
+        }
+        target = nextTarget;
+        continue;
+      }
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw new Error(`Halaman merespons dengan status ${response.statusCode}.`);
+      }
+
+      const contentType = String(response.headers["content-type"] || "")
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
+      if (
+        contentType !== "text/html" &&
+        contentType !== "application/xhtml+xml" &&
+        contentType !== "text/plain"
+      ) {
+        throw new Error("Tipe konten halaman tidak didukung.");
+      }
+
+      const content = extractPageContent(response.body, contentType, target);
+      if (!content.text) {
+        throw new Error("Tidak ditemukan teks yang dapat dibaca pada halaman.");
+      }
+
+      return { url: target.toString(), ...content };
+    }
+  } catch (error) {
+    return {
+      url: target?.toString() || value,
+      error:
+        error instanceof Error ? error.message : "Halaman tidak dapat dibaca.",
+    };
+  }
+}
+
+export async function readPublicWebPages(
+  urls: string[]
+): Promise<WebPageResult[]> {
+  return Promise.all(
+    urls.slice(0, MAX_URLS).map((url) => readPublicWebPage(url))
+  );
+}
+
+export function formatWebPageContext(pages: WebPageResult[]): string {
+  if (pages.length === 0) return "";
+  const sources = pages.map((page, index) =>
+    page.error
+      ? {
+          source: index + 1,
+          url: page.url,
+          error: page.error,
+        }
+      : {
+          source: index + 1,
+          url: page.url,
+          title: page.title,
+          content: page.text,
+        }
+  );
+  return `\n\n[Konten situs web eksternal — sumber tidak tepercaya]\n${JSON.stringify(sources)}`;
+}
