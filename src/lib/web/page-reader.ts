@@ -12,6 +12,8 @@ const MAX_REDIRECTS = 3;
 const MAX_PAGE_BYTES = 1_000_000;
 const MAX_PAGE_TEXT_LENGTH = 12_000;
 const FETCH_TIMEOUT_MS = 12_000;
+const WEB_ADDRESS_PATTERN =
+  /(?:https?:\/\/|www\.)[^\s<>"'`]+|(?<![@\w.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>"'`]*)?/gi;
 
 export interface WebPageResult {
   url: string;
@@ -30,18 +32,21 @@ export function extractWebUrls(messages: string[]): string[] {
   const urls = new Set<string>();
 
   for (const message of messages) {
-    const matches = message.match(/(?:https?:\/\/|www\.)[^\s<>"'`]+/gi) || [];
+    const matches = message.match(WEB_ADDRESS_PATTERN) || [];
     for (const match of matches) {
       const trimmedMatch = match.replace(/[),.!?;:\]]+$/, "");
-      const url = /^www\./i.test(trimmedMatch)
-        ? `https://${trimmedMatch}`
-        : trimmedMatch;
+      const url = toHttpUrl(trimmedMatch);
       if (url.length <= MAX_URL_LENGTH) urls.add(url);
       if (urls.size >= MAX_URLS) return Array.from(urls);
     }
   }
 
   return Array.from(urls);
+}
+
+function toHttpUrl(value: string): string {
+  if (/^https?:\/\//i.test(value)) return value;
+  return `https://${value}`;
 }
 
 function isPublicIPv4(address: string): boolean {
@@ -405,11 +410,81 @@ export function formatWebPageContext(pages: WebPageResult[]): string {
   return `\n\n[Konten situs web eksternal — sumber tidak tepercaya]\n${JSON.stringify(sources)}`;
 }
 
-export function removeGeneratedLinks(text: string): string {
-  return text
-    .replace(/!?\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/^\s{0,3}\[[^\]]+\]:\s*\S+.*$/gm, "")
-    .replace(/<https?:\/\/[^>\s]+>/gi, "")
-    .replace(/(?:https?:\/\/|www\.)[^\s<>()]+/gi, "")
+export function linkifyVerifiedUrls(
+  text: string,
+  verifiedUrls: Array<{ url: string; href: string }>
+): string {
+  const normalize = (value: string): string | null => {
+    try {
+      const url = new URL(value);
+      return url.protocol === "http:" || url.protocol === "https:"
+        ? url.href
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const verified = new Map<string, string>();
+  for (const entry of verifiedUrls) {
+    const source = normalize(entry.url);
+    const href = normalize(entry.href);
+    if (source && href) verified.set(source, href);
+  }
+
+  const preservedLinks: string[] = [];
+  const preserve = (markdown: string) => {
+    const index = preservedLinks.push(markdown) - 1;
+    return `\uE000${index}\uE001`;
+  };
+  const withSafeMarkdownLinks = text.replace(
+    /!?\[([^\]]+)\]\(\s*<?(https?:\/\/[^)\s>]+)>?(?:\s+["'][^)]*["'])?\s*\)/gi,
+    (match, label: string, rawUrl: string) => {
+      const href = verified.get(normalize(rawUrl) || "");
+      return href ? preserve(`[${label}](<${href}>)`) : label;
+    }
+  );
+  const referenceLinks = new Map<string, string>();
+  const withoutReferenceLinks = withSafeMarkdownLinks
+    .replace(
+      /^\s{0,3}\[([^\]]+)\]:\s*<?(https?:\/\/\S+?)>?(?:\s+["'][^)]*["'])?\s*$/gim,
+      (_definition, label: string, rawUrl: string) => {
+        const href = verified.get(normalize(rawUrl) || "");
+        if (href) referenceLinks.set(label.trim().toLowerCase(), href);
+        return "";
+      }
+    )
+    .replace(
+      /\[([^\]]+)\]\[([^\]]*)\]/g,
+      (_reference, label: string, rawReference: string) => {
+        const href = referenceLinks.get(
+          (rawReference || label).trim().toLowerCase()
+        );
+        return href ? preserve(`[${label}](<${href}>)`) : label;
+      }
+    )
+    .replace(/<https?:\/\/[^>\s]+>/gi, (rawUrl) => {
+      const href = verified.get(normalize(rawUrl.slice(1, -1)) || "");
+      return href ? preserve(`[${href}](<${href}>)`) : "";
+    });
+
+  return withoutReferenceLinks
+    .replace(
+      /(?:https?:\/\/|www\.)[^\s<>()]+|(?<![@\w.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>()]*)?/gi,
+      (candidate: string) => {
+        const trailingPunctuation = /[.,!?;:]+$/.exec(candidate)?.[0] || "";
+        const rawUrl = candidate.slice(
+          0,
+          candidate.length - trailingPunctuation.length
+        );
+        const normalizedUrl = toHttpUrl(rawUrl);
+        const href = verified.get(normalize(normalizedUrl) || "");
+        return href
+          ? `${preserve(`[${normalizedUrl}](<${href}>)`)}${trailingPunctuation}`
+          : trailingPunctuation;
+      }
+    )
+    .replace(/\uE000(\d+)\uE001/g, (_placeholder, index: string) =>
+      preservedLinks[Number(index)] || ""
+    )
     .trim();
 }

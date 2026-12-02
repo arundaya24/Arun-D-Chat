@@ -28,7 +28,7 @@ import { MAX_PERSONALITY_INSTRUCTIONS_LENGTH } from "@/lib/ai/personality";
 import {
   extractWebUrls,
   formatWebPageContext,
-  removeGeneratedLinks,
+  linkifyVerifiedUrls,
   readPublicWebPages,
   verifyPublicWebUrls,
 } from "@/lib/web/page-reader";
@@ -439,11 +439,29 @@ export async function POST(req: Request) {
           (url) => !sourceUrls.has(url)
         );
         const verifiedGeneratedLinks = await verifyPublicWebUrls(generatedUrls);
+        const verifiedUrlMappings = [
+          ...webPages.flatMap((page, index) =>
+            page.error
+              ? []
+              : [
+                  { url: webUrls[index], href: page.url },
+                  { url: page.url, href: page.url },
+                ]
+          ),
+          ...verifiedGeneratedLinks.flatMap((page, index) =>
+            page.error
+              ? []
+              : [
+                  { url: generatedUrls[index], href: page.url },
+                  { url: page.url, href: page.url },
+                ]
+          ),
+        ];
         const citations = formatSourceCitation([
           ...webPages,
           ...verifiedGeneratedLinks,
         ]);
-        const answer = removeGeneratedLinks(text);
+        const answer = linkifyVerifiedUrls(text, verifiedUrlMappings);
         return `${answer}${citations}`;
       })();
       finalizedResponseCache.set(text, finalized);
