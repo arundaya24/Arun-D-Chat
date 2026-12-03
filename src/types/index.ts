@@ -33,7 +33,8 @@ export type AIProvider =
   | "openai"
   | "anthropic"
   | "groq"
-  | "openrouter";
+  | "openrouter"
+  | "kimi";
 
 export type ModelTier = "free" | "paid";
 

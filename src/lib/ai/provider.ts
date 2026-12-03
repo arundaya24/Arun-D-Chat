@@ -28,6 +28,12 @@ export function createChatModel(model: AIModelOption, apiKey: string) {
       },
     })(model.id);
   }
+  if (model.provider === "kimi") {
+    return createOpenAI({
+      apiKey,
+      baseURL: process.env.KIMI_BASE_URL?.trim() || "https://api.moonshot.ai/v1",
+    })(model.id);
+  }
   return createOpenAI({ apiKey })(model.id);
 }
 

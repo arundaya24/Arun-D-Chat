@@ -1456,6 +1456,7 @@ html.light .composer-attachment-error {
 .provider-anthropic { color: #d97757; }
 .provider-groq { color: #f55036; }
 .provider-openrouter { color: #7c6cf2; }
+.provider-kimi { color: #0ea5e9; }
 
 .model-option {
   display: flex;
@@ -1957,6 +1958,8 @@ html.light .composer-attachment-error {
 }
 
 .chat-composer {
+  position: relative;
+  z-index: 30;
   background: color-mix(in srgb, var(--color-surface-raised) 82%, transparent);
 }
 
@@ -2158,13 +2161,23 @@ html.light .composer-attachment-error {
 }
 
 .message-attachment-button {
+  display: block;
+  width: 180px;
+  height: 140px;
   overflow: hidden;
   padding: 0;
   border: 1px solid var(--color-border-strong);
   border-radius: 12px;
-  background: var(--color-surface);
+  background: transparent;
+  line-height: 0;
   cursor: zoom-in;
   transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.message-attachments.is-single .message-attachment-button {
+  width: fit-content;
+  max-width: min(100%, 340px);
+  height: auto;
 }
 
 .message-attachment-button:hover {
@@ -2174,14 +2187,17 @@ html.light .composer-attachment-error {
 
 .message-attachment-image {
   display: block;
-  max-width: 240px;
-  max-height: 220px;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
 }
 
 .message-attachments.is-single .message-attachment-image {
-  max-width: min(100%, 340px);
+  width: 100%;
+  height: auto;
+  max-width: 340px;
   max-height: 280px;
+  object-fit: cover;
 }
 
 .image-lightbox-backdrop {
