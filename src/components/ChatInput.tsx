@@ -58,7 +58,10 @@ const providerNames: Record<AIProvider, string> = {
   anthropic: "Anthropic",
   groq: "Groq",
   openrouter: "OpenRouter",
+  kimi: "Kimi",
 };
+
+const HIDDEN_PROVIDERS = new Set<AIProvider>(["openai", "anthropic"]);
 
 export function ChatInput({
   input,
@@ -492,7 +495,9 @@ export function ChatInput({
                         className="model-provider-list"
                         aria-label={t("aiProviders")}
                       >
-                        {providerStatuses.map((status) => (
+                        {providerStatuses
+                          .filter((status) => !HIDDEN_PROVIDERS.has(status.provider))
+                          .map((status) => (
                           <button
                             type="button"
                             className="model-provider-row"

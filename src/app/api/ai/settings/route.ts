@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { AIModelOption, AIProvider } from "@/types";
 import { AI_PROVIDERS, loadAISettings, saveAISettings, verifyAISettingsPassword, hasAISettingsPassword, getProviderKey, getProviderKeySource } from "@/lib/ai/settings";
-import { getAIModelCatalog, getDefaultModelOption, testProviderConnection } from "@/lib/ai/models";
+import {
+  getAIModelCatalog,
+  getDefaultModelOption,
+  testProviderConnection,
+  VISIBLE_AI_PROVIDERS,
+} from "@/lib/ai/models";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -44,7 +49,7 @@ function sanitizeSettings(
   models: AIModelOption[]
 ) {
   return {
-    providers: AI_PROVIDERS.map((provider) => ({
+    providers: VISIBLE_AI_PROVIDERS.map((provider) => ({
       provider,
       configured: Boolean(getProviderKey(settings, provider)),
       keySource: getProviderKeySource(settings, provider),
@@ -64,8 +69,11 @@ export async function GET(request: Request) {
   try {
     const settings = await loadAISettings();
     const catalog = await getAIModelCatalog(settings);
+    const visibleModels = catalog.models.filter((model) =>
+      VISIBLE_AI_PROVIDERS.includes(model.provider)
+    );
     return NextResponse.json(
-      { settings: sanitizeSettings(settings, catalog.models), models: catalog.models },
+      { settings: sanitizeSettings(settings, visibleModels), models: visibleModels },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
@@ -156,8 +164,11 @@ export async function PATCH(request: Request) {
 
     await saveAISettings(settings);
     const catalog = await getAIModelCatalog(settings);
+    const visibleModels = catalog.models.filter((model) =>
+      VISIBLE_AI_PROVIDERS.includes(model.provider)
+    );
     return NextResponse.json(
-      { settings: sanitizeSettings(settings, catalog.models) },
+      { settings: sanitizeSettings(settings, visibleModels) },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {

@@ -28,13 +28,15 @@ const providerNames: Record<AIProvider, string> = {
   anthropic: "Anthropic Claude",
   groq: "Groq",
   openrouter: "OpenRouter",
+  kimi: "Kimi (Moonshot AI)",
 };
 
+const HIDDEN_PROVIDERS = new Set<AIProvider>(["openai", "anthropic"]);
+
 const editableProviders: AIProvider[] = [
-  "openai",
-  "anthropic",
   "groq",
   "openrouter",
+  "kimi",
 ];
 
 export function AISettingsModal({
@@ -64,6 +66,7 @@ export function AISettingsModal({
   const groupedModels = useMemo(() => {
     const groups = new Map<AIProvider, AIModelOption[]>();
     for (const model of models) {
+      if (HIDDEN_PROVIDERS.has(model.provider)) continue;
       groups.set(model.provider, [...(groups.get(model.provider) || []), model]);
     }
     return groups;
@@ -278,7 +281,9 @@ export function AISettingsModal({
         ) : (
           <div className="ai-settings-content">
             <div className="ai-settings-provider-list">
-              {settings?.providers.map((providerStatus) => {
+              {settings?.providers
+                .filter((providerStatus) => !HIDDEN_PROVIDERS.has(providerStatus.provider))
+                .map((providerStatus) => {
                 const provider = providerStatus.provider;
                 const isEditable = editableProviders.includes(provider);
                 const isBusy = busyProvider === provider;

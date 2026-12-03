@@ -32,6 +32,14 @@ export const AI_MODEL_PROVIDERS: AIProvider[] = [
   "anthropic",
   "groq",
   "openrouter",
+  "kimi",
+];
+
+export const VISIBLE_AI_PROVIDERS: AIProvider[] = [
+  "google",
+  "groq",
+  "openrouter",
+  "kimi",
 ];
 const GOOGLE_FREE_TIER_MODELS = new Set([
   "gemini-2.5-flash",
@@ -137,6 +145,38 @@ const FALLBACK_MODELS_BY_PROVIDER: Record<AIProvider, AIModelOption[]> = {
       capabilities: ["text", "streaming", "vision"],
       availability: "active",
       tier: "free",
+    },
+  ],
+  kimi: [
+    {
+      id: "kimi-k2.5",
+      displayName: "Kimi K2.5",
+      provider: "kimi",
+      contextLimit: 262144,
+      outputLimit: 32768,
+      capabilities: ["text", "streaming", "vision"],
+      availability: "active",
+      tier: "paid",
+    },
+    {
+      id: "kimi-k2-0711-preview",
+      displayName: "Kimi K2 Preview",
+      provider: "kimi",
+      contextLimit: 131072,
+      outputLimit: 16384,
+      capabilities: ["text", "streaming"],
+      availability: "active",
+      tier: "paid",
+    },
+    {
+      id: "moonshot-v1-8k",
+      displayName: "Moonshot v1 8K",
+      provider: "kimi",
+      contextLimit: 8192,
+      outputLimit: 4096,
+      capabilities: ["text", "streaming"],
+      availability: "active",
+      tier: "paid",
     },
   ],
 };
@@ -458,6 +498,44 @@ async function getOpenRouterModels(): Promise<AIModelOption[]> {
     .slice(0, 250);
 }
 
+async function getKimiModels(apiKey: string): Promise<AIModelOption[]> {
+  const baseUrl =
+    process.env.KIMI_BASE_URL?.trim().replace(/\/+$/, "") ||
+    "https://api.moonshot.ai/v1";
+  const json = await fetchJSON(`${baseUrl}/models`, {
+    Authorization: `Bearer ${apiKey}`,
+  });
+  if (!isRecord(json)) return [];
+
+  return arrayFrom(json.data)
+    .filter((entry): entry is Record<string, unknown> => isRecord(entry))
+    .map((entry) => {
+      const id = asString(entry.id);
+      if (!id) return null;
+      const lower = id.toLowerCase();
+      let contextLimit = 131072;
+      if (lower.includes("256k") || lower.includes("k2.5")) contextLimit = 262144;
+      else if (lower.includes("128k")) contextLimit = 131072;
+      else if (lower.includes("32k")) contextLimit = 32768;
+      else if (lower.includes("8k")) contextLimit = 8192;
+
+      const capabilities = ["text", "streaming"];
+      if (/(?:vision|kimi-k2\.5|kimi-latest)/i.test(id)) {
+        capabilities.push("vision");
+      }
+      return createOption(
+        id,
+        id,
+        "kimi",
+        contextLimit,
+        16384,
+        "paid",
+        capabilities
+      );
+    })
+    .filter((entry): entry is AIModelOption => entry !== null);
+}
+
 async function getProviderModels(
   provider: AIProvider,
   apiKey: string
@@ -474,6 +552,7 @@ async function getProviderModels(
   }
   if (provider === "anthropic") return getAnthropicModels(apiKey);
   if (provider === "groq") return getGroqModels(apiKey);
+  if (provider === "kimi") return getKimiModels(apiKey);
   return getOpenRouterModels();
 }
 
@@ -581,6 +660,12 @@ export function isVisionCapableModel(model: AIModelOption): boolean {
   ) {
     return true;
   }
+  if (
+    model.provider === "kimi" &&
+    /(?:vision|kimi-k2\.5|kimi-latest)/i.test(model.id)
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -603,6 +688,8 @@ export function resolveFallbackModelOption(
     inferredProvider = "anthropic";
   } else if (/^(?:gpt-|o1|o3|o4|chatgpt-)/i.test(trimmed)) {
     inferredProvider = "openai";
+  } else if (/^(?:kimi|moonshot)-/i.test(trimmed)) {
+    inferredProvider = "kimi";
   } else if (/^(?:llama|mixtral|qwen|deepseek|gemma2|allam|moonshotai)/i.test(trimmed)) {
     inferredProvider = "groq";
   }

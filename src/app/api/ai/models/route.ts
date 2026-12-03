@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import {
-  AI_MODEL_PROVIDERS,
   getAIModelCatalog,
   getDefaultModelOption,
+  VISIBLE_AI_PROVIDERS,
 } from "@/lib/ai/models";
 import {
   getProviderKey,
@@ -24,21 +24,24 @@ export async function GET(request: Request) {
   try {
     const settings = await loadAISettings();
     const catalog = await getAIModelCatalog(settings);
+    const visibleModels = catalog.models.filter((model) =>
+      VISIBLE_AI_PROVIDERS.includes(model.provider)
+    );
     const defaultModel = getDefaultModelOption(
-      catalog.models,
+      visibleModels,
       settings.defaultModelId
     );
-    const providers = AI_MODEL_PROVIDERS.map((provider) => ({
+    const providers = VISIBLE_AI_PROVIDERS.map((provider) => ({
       provider,
       configured: Boolean(getProviderKey(settings, provider)),
-      modelCount: catalog.models.filter(
+      modelCount: visibleModels.filter(
         (model) => model.provider === provider
       ).length,
     }));
 
     return NextResponse.json(
       {
-        models: catalog.models,
+        models: visibleModels,
         providers,
         errors: catalog.errors,
         defaultModelId: defaultModel?.id || null,
