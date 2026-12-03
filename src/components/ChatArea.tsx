@@ -16,6 +16,8 @@ import {
   Copy,
   Check,
   ExternalLink,
+  FileSpreadsheet,
+  FileText,
   Globe,
   Pencil,
   RotateCcw,
@@ -33,8 +35,13 @@ import { extractWebSearchSources } from "@/lib/web/search-common";
 import {
   ChatImageAttachment,
   extractImageAttachments,
+  formatFileSize,
   parseValidatedImageAttachment,
 } from "@/lib/chat/attachments";
+import {
+  ChatDocumentAttachment,
+  extractDocumentAttachments,
+} from "@/lib/chat/documents";
 import { sanitizeUnicode } from "@/lib/utils";
 
 interface ChatAreaProps {
@@ -277,11 +284,15 @@ export const ChatArea = React.memo(function ChatArea({
             const searchMetadata = isUser
               ? { content: message.content, sources: [] }
               : extractWebSearchSources(message.content);
+            const docMetadata = isUser
+              ? extractDocumentAttachments(searchMetadata.content)
+              : { content: searchMetadata.content, documents: [] };
             const imageMetadata = isUser
-              ? extractMessageImages(message, searchMetadata.content)
-              : { content: searchMetadata.content, attachments: [] };
+              ? extractImageAttachmentsAndLive(message, docMetadata.content)
+              : { content: docMetadata.content, attachments: [] };
             const visibleContent = sanitizeUnicode(imageMetadata.content);
             const messageAttachments = imageMetadata.attachments;
+            const messageDocuments = docMetadata.documents;
             const hasVisibleBody =
               editingMessageIndex === index ||
               visibleContent.trim().length > 0;
@@ -291,6 +302,7 @@ export const ChatArea = React.memo(function ChatArea({
             if (
               !hasVisibleBody &&
               messageAttachments.length === 0 &&
+              messageDocuments.length === 0 &&
               searchMetadata.sources.length === 0
             ) {
               return null;
@@ -344,6 +356,46 @@ export const ChatArea = React.memo(function ChatArea({
                           />
                         </button>
                       ))}
+                    </div>
+                  )}
+
+                  {isUser && messageDocuments.length > 0 && (
+                    <div
+                      className="message-document-list"
+                      aria-label={t("documentPreview")}
+                    >
+                      {messageDocuments.map((doc) => {
+                        const isSheet =
+                          doc.format === "xlsx" || doc.format === "csv";
+                        return (
+                          <div
+                            key={doc.id}
+                            className="message-document-chip"
+                            title={doc.warning || doc.name}
+                          >
+                            <span
+                              className={`composer-document-icon is-${doc.format}`}
+                              aria-hidden="true"
+                            >
+                              {isSheet ? (
+                                <FileSpreadsheet size={15} />
+                              ) : (
+                                <FileText size={15} />
+                              )}
+                            </span>
+                            <span className="message-document-copy">
+                              <span className="message-document-name">
+                                {doc.name}
+                              </span>
+                              <span className="message-document-meta">
+                                {doc.format.toUpperCase()} •{" "}
+                                {formatFileSize(doc.size)}
+                                {doc.unitLabel ? ` • ${doc.unitLabel}` : ""}
+                              </span>
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 
@@ -488,9 +540,11 @@ export const ChatArea = React.memo(function ChatArea({
                     <span></span>
                   </div>
                   <span className="font-mono text-[11px]">
-                    {hasTrailingUserImages(messages)
-                      ? t("analyzingImages")
-                      : t("processingResponse")}
+                    {hasTrailingUserDocuments(messages)
+                      ? t("analyzingDocuments")
+                      : hasTrailingUserImages(messages)
+                        ? t("analyzingImages")
+                        : t("processingResponse")}
                   </span>
                 </div>
               </div>
@@ -528,7 +582,7 @@ export const ChatArea = React.memo(function ChatArea({
   );
 });
 
-function extractMessageImages(
+function extractImageAttachmentsAndLive(
   message: Message,
   rawContent: string
 ): { content: string; attachments: ChatImageAttachment[] } {
@@ -561,8 +615,19 @@ function hasTrailingUserImages(messages: Message[]): boolean {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     if (messages[i].role === "user") {
       return (
-        extractMessageImages(messages[i], messages[i].content).attachments
-          .length > 0
+        extractImageAttachmentsAndLive(messages[i], messages[i].content)
+          .attachments.length > 0
+      );
+    }
+  }
+  return false;
+}
+
+function hasTrailingUserDocuments(messages: Message[]): boolean {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === "user") {
+      return (
+        extractDocumentAttachments(messages[i].content).documents.length > 0
       );
     }
   }

@@ -7,8 +7,11 @@ import {
   ArrowLeft,
   ArrowUp,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
+  FileSpreadsheet,
+  FileText,
   ImagePlus,
   Loader2,
   Paperclip,
@@ -22,6 +25,11 @@ import {
   formatFileSize,
   MAX_IMAGES_PER_MESSAGE,
 } from "@/lib/chat/attachments";
+import {
+  ChatDocumentAttachment,
+  DOCUMENT_ACCEPT_ATTRIBUTE,
+  MAX_DOCUMENTS_PER_MESSAGE,
+} from "@/lib/chat/documents";
 import {
   AIModelOption,
   AIProvider,
@@ -45,11 +53,13 @@ interface ChatInputProps {
   contextUsage: ContextUsage | null;
   modelNotice: string | null;
   attachments: ChatImageAttachment[];
-  onAddImageFiles: (files: FileList | File[]) => void;
+  documentAttachments: ChatDocumentAttachment[];
+  onAddFiles: (files: FileList | File[]) => void;
   onRemoveAttachment: (id: string) => void;
-  isProcessingImages?: boolean;
-  attachmentError?: string | null;
-  onDismissAttachmentError?: () => void;
+  onRemoveDocument: (id: string) => void;
+  isProcessingAttachments?: boolean;
+  attachmentStatus?: { type: "success" | "error"; message: string } | null;
+  onDismissAttachmentStatus?: () => void;
 }
 
 const providerNames: Record<AIProvider, string> = {
@@ -78,11 +88,13 @@ export function ChatInput({
   contextUsage,
   modelNotice,
   attachments,
-  onAddImageFiles,
+  documentAttachments,
+  onAddFiles,
   onRemoveAttachment,
-  isProcessingImages = false,
-  attachmentError,
-  onDismissAttachmentError,
+  onRemoveDocument,
+  isProcessingAttachments = false,
+  attachmentStatus,
+  onDismissAttachmentStatus,
 }: ChatInputProps) {
   const { t } = useLanguage();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -95,7 +107,10 @@ export function ChatInput({
     null
   );
   const [modelSearch, setModelSearch] = useState("");
-  const hasContent = Boolean(input.trim()) || attachments.length > 0;
+  const hasContent =
+    Boolean(input.trim()) ||
+    attachments.length > 0 ||
+    documentAttachments.length > 0;
   const selectedModel = models.find((model) => model.id === selectedModelId);
   const providerModels = useMemo(
     () =>
@@ -162,7 +177,7 @@ export function ChatInput({
     if (e.key === "Enter" && !e.shiftKey) {
       if (e.nativeEvent.isComposing) return;
       e.preventDefault();
-      if (hasContent && !isLoading && !isProcessingImages) {
+      if (hasContent && !isLoading && !isProcessingAttachments) {
         const form = textareaRef.current?.form;
         if (form) form.requestSubmit();
       }
@@ -172,12 +187,10 @@ export function ChatInput({
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.files;
     if (items && items.length > 0) {
-      const imageFiles = Array.from(items).filter((file) =>
-        file.type.startsWith("image/")
-      );
-      if (imageFiles.length > 0) {
+      const pastedFiles = Array.from(items);
+      if (pastedFiles.length > 0) {
         e.preventDefault();
-        onAddImageFiles(imageFiles);
+        onAddFiles(pastedFiles);
       }
     }
   };
@@ -210,7 +223,7 @@ export function ChatInput({
     e.preventDefault();
     dragDepthRef.current = 0;
     setIsDragOver(false);
-    onAddImageFiles(e.dataTransfer.files);
+    onAddFiles(e.dataTransfer.files);
   };
 
   const renderModelOption = (model: AIModelOption) => {
@@ -276,12 +289,12 @@ export function ChatInput({
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+          accept={`image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,${DOCUMENT_ACCEPT_ATTRIBUTE}`}
           multiple
           className="hidden"
           onChange={(event) => {
             if (event.target.files && event.target.files.length > 0) {
-              onAddImageFiles(event.target.files);
+              onAddFiles(event.target.files);
               event.target.value = "";
             }
           }}
@@ -290,19 +303,34 @@ export function ChatInput({
         {isDragOver && (
           <div className="composer-drop-overlay" aria-hidden="true">
             <ImagePlus size={18} />
-            <span>{t("dropImagesHere")}</span>
+            <span>{t("dropFilesHere")}</span>
           </div>
         )}
 
-        {(attachments.length > 0 || isProcessingImages || attachmentError) && (
+        {(attachments.length > 0 ||
+          documentAttachments.length > 0 ||
+          isProcessingAttachments ||
+          attachmentStatus) && (
           <div className="composer-attachments-area">
-            {attachmentError && (
-              <div className="composer-attachment-error" role="alert">
-                <span>{attachmentError}</span>
-                {onDismissAttachmentError && (
+            {attachmentStatus && (
+              <div
+                className={
+                  attachmentStatus.type === "success"
+                    ? "composer-attachment-success"
+                    : "composer-attachment-error"
+                }
+                role={attachmentStatus.type === "success" ? "status" : "alert"}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  {attachmentStatus.type === "success" && (
+                    <CheckCircle2 size={13} className="shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{attachmentStatus.message}</span>
+                </span>
+                {onDismissAttachmentStatus && (
                   <button
                     type="button"
-                    onClick={onDismissAttachmentError}
+                    onClick={onDismissAttachmentStatus}
                     className="composer-attachment-error-close"
                     aria-label={t("close")}
                   >
@@ -312,17 +340,21 @@ export function ChatInput({
               </div>
             )}
 
-            {isProcessingImages && (
+            {isProcessingAttachments && (
               <div className="composer-attachment-loading" role="status">
                 <Loader2 size={14} className="animate-spin" />
-                <span>{t("processingImages")}</span>
+                <span>{t("processingFiles")}</span>
               </div>
             )}
 
-            {attachments.length > 0 && (
+            {(attachments.length > 0 || documentAttachments.length > 0) && (
               <div
                 className="composer-attachment-strip"
-                aria-label={t("imagePreview")}
+                aria-label={
+                  documentAttachments.length > 0
+                    ? t("documentPreview")
+                    : t("imagePreview")
+                }
               >
                 {attachments.map((attachment) => (
                   <div key={attachment.id} className="composer-attachment-card">
@@ -350,6 +382,46 @@ export function ChatInput({
                     </button>
                   </div>
                 ))}
+
+                {documentAttachments.map((doc) => {
+                  const isSheet = doc.format === "xlsx" || doc.format === "csv";
+                  return (
+                    <div
+                      key={doc.id}
+                      className="composer-attachment-card is-document"
+                      title={doc.warning || doc.name}
+                    >
+                      <div
+                        className={`composer-document-icon is-${doc.format}`}
+                        aria-hidden="true"
+                      >
+                        {isSheet ? (
+                          <FileSpreadsheet size={17} />
+                        ) : (
+                          <FileText size={17} />
+                        )}
+                      </div>
+                      <div className="composer-attachment-meta">
+                        <span className="composer-attachment-name">
+                          {doc.name}
+                        </span>
+                        <span className="composer-attachment-size">
+                          {doc.format.toUpperCase()} • {formatFileSize(doc.size)}
+                          {doc.unitLabel ? ` • ${doc.unitLabel}` : ""}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveDocument(doc.id)}
+                        className="composer-attachment-remove active:scale-95"
+                        title={t("removeDocument")}
+                        aria-label={`${t("removeDocument")}: ${doc.name}`}
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -373,12 +445,13 @@ export function ChatInput({
               onClick={() => fileInputRef.current?.click()}
               disabled={
                 isLoading ||
-                isProcessingImages ||
-                attachments.length >= MAX_IMAGES_PER_MESSAGE
+                isProcessingAttachments ||
+                (attachments.length >= MAX_IMAGES_PER_MESSAGE &&
+                  documentAttachments.length >= MAX_DOCUMENTS_PER_MESSAGE)
               }
               className="composer-attach-button active:scale-95"
-              title={t("attachImage")}
-              aria-label={t("attachImage")}
+              title={t("attachFiles")}
+              aria-label={t("attachFiles")}
             >
               <Paperclip size={15} aria-hidden="true" />
             </button>
@@ -555,9 +628,9 @@ export function ChatInput({
             ) : (
               <button
                 type="submit"
-                disabled={!hasContent || isProcessingImages}
+                disabled={!hasContent || isProcessingAttachments}
                 className={`w-8 h-8 rounded-full flex items-center justify-center transition-all duration-200 ${
-                  hasContent && !isProcessingImages
+                  hasContent && !isProcessingAttachments
                   ? "chat-submit-active active:scale-95 shadow-sm cursor-pointer"
                     : "bg-neutral-200 text-neutral-600 dark:bg-zinc-800 dark:text-zinc-300 cursor-not-allowed"
                 }`}
