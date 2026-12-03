@@ -3,8 +3,12 @@ import { localChatsStore } from "@/lib/chat/store";
 import {
   appendImageAttachments,
   extractImageAttachments,
-  stripImageAttachments,
+  stripAllMessageAttachments,
 } from "@/lib/chat/attachments";
+import {
+  appendDocumentAttachments,
+  extractDocumentAttachments,
+} from "@/lib/chat/documents";
 import { sanitizeUnicode } from "@/lib/utils";
 import { ChatMessage, ChatModelPreference, ChatSession } from "@/types";
 
@@ -295,18 +299,25 @@ export async function replaceConversationUserMessage(
     !target ||
     target.role !== "user" ||
     (target.content.trim() !== expectedContent.trim() &&
-      stripImageAttachments(target.content).trim() !==
-        stripImageAttachments(expectedContent).trim())
+      stripAllMessageAttachments(target.content).trim() !==
+        stripAllMessageAttachments(expectedContent).trim())
   ) {
     return null;
   }
 
-  const existingAttachments = extractImageAttachments(target.content).attachments;
-  const cleanUpdatedText = stripImageAttachments(content).trim();
-  const nextStoredContent =
-    existingAttachments.length > 0
-      ? appendImageAttachments(cleanUpdatedText, existingAttachments)
+  const existingImages = extractImageAttachments(target.content).attachments;
+  const existingDocuments = extractDocumentAttachments(target.content).documents;
+  const cleanUpdatedText = stripAllMessageAttachments(content).trim();
+  let nextStoredContent =
+    existingImages.length > 0
+      ? appendImageAttachments(cleanUpdatedText, existingImages)
       : cleanUpdatedText;
+  if (existingDocuments.length > 0) {
+    nextStoredContent = appendDocumentAttachments(
+      nextStoredContent,
+      existingDocuments
+    );
+  }
 
   const laterIds = messages
     .slice(messageIndex + 1)

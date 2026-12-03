@@ -1,4 +1,5 @@
 import { sanitizeUnicode } from "@/lib/utils";
+import { stripDocumentAttachments } from "@/lib/chat/documents";
 
 export const ALLOWED_IMAGE_MIME_TYPES = [
   "image/jpeg",
@@ -211,6 +212,10 @@ export function extractImageAttachments(content: string): {
 
 export function stripImageAttachments(content: string): string {
   return extractImageAttachments(content).content;
+}
+
+export function stripAllMessageAttachments(content: string): string {
+  return stripDocumentAttachments(stripImageAttachments(content));
 }
 
 export function formatFileSize(bytes: number): string {
