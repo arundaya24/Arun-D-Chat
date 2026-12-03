@@ -324,9 +324,8 @@ export function MemoryManagerModal({
                 key={cat.id}
                 type="button"
                 onClick={() => setActiveTab(cat.id)}
-                className={`modal-tab-btn active:scale-95${
-                  activeTab === cat.id ? " is-active" : ""
-                }`}
+                className={`modal-tab-btn active:scale-95${activeTab === cat.id ? " is-active" : ""
+                  }`}
               >
                 {cat.label}
               </button>
