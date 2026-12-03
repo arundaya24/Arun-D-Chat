@@ -1,5 +1,6 @@
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase";
 import { localChatsStore } from "@/lib/chat/store";
+import { sanitizeUnicode } from "@/lib/utils";
 import { ChatMessage, ChatModelPreference, ChatSession } from "@/types";
 
 export async function fetchUserConversations(
@@ -215,16 +216,19 @@ export async function persistChatMessagesPair(
   userContent: string,
   assistantContent: string
 ): Promise<void> {
+  const safeUserContent = sanitizeUnicode(userContent);
+  const safeAssistantContent = sanitizeUnicode(assistantContent);
+
   localChatsStore.addMessage({
     conversation_id: conversationId,
     role: "user",
-    content: userContent,
+    content: safeUserContent,
   });
 
   localChatsStore.addMessage({
     conversation_id: conversationId,
     role: "assistant",
-    content: assistantContent,
+    content: safeAssistantContent,
   });
 
   if (isSupabaseConfigured()) {
@@ -236,12 +240,12 @@ export async function persistChatMessagesPair(
           {
             conversation_id: conversationId,
             role: "user",
-            content: userContent,
+            content: safeUserContent,
           },
           {
             conversation_id: conversationId,
             role: "assistant",
-            content: assistantContent,
+            content: safeAssistantContent,
           },
         ]);
 
@@ -250,12 +254,12 @@ export async function persistChatMessagesPair(
             {
               chat_id: conversationId,
               role: "user",
-              content: userContent,
+              content: safeUserContent,
             },
             {
               chat_id: conversationId,
               role: "assistant",
-              content: assistantContent,
+              content: safeAssistantContent,
             },
           ]);
         }
@@ -340,10 +344,12 @@ export async function persistChatAssistantMessage(
   conversationId: string,
   content: string
 ): Promise<void> {
+  const safeContent = sanitizeUnicode(content);
+
   localChatsStore.addMessage({
     conversation_id: conversationId,
     role: "assistant",
-    content,
+    content: safeContent,
   });
 
   const supabase = isSupabaseConfigured() ? getSupabaseAdmin() : null;
@@ -352,14 +358,14 @@ export async function persistChatAssistantMessage(
   const { error: messageError } = await supabase.from("messages").insert({
     conversation_id: conversationId,
     role: "assistant",
-    content,
+    content: safeContent,
   });
 
   if (messageError) {
     const { error: legacyError } = await supabase.from("messages").insert({
       chat_id: conversationId,
       role: "assistant",
-      content,
+      content: safeContent,
     });
     if (legacyError) {
       throw legacyError;

@@ -6,15 +6,19 @@ import { isIP, type LookupFunction } from "net";
 import { TextDecoder } from "util";
 import { load } from "cheerio";
 
-const MAX_URLS = 3;
+import { safeSliceUnicode, sanitizeUnicode } from "@/lib/utils";
+
+const MAX_URLS = 8;
+const MAX_READ_PAGES = 3;
 const MAX_URL_LENGTH = 2048;
-const MAX_REDIRECTS = 3;
+const MAX_REDIRECTS = 4;
 const MAX_PAGE_BYTES = 1_000_000;
 const MAX_PAGE_TEXT_LENGTH = 12_000;
 const FETCH_TIMEOUT_MS = 12_000;
 const DNS_TIMEOUT_MS = 4_000;
+const STRICT_WEB_URL_PATTERN = /(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
 const WEB_ADDRESS_PATTERN =
-  /(?:https?:\/\/|www\.)[^\s<>"'`]+|(?<![@\w.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>"'`]*)?/gi;
+  /(?:https?:\/\/|www\.)[^\s<>"'`]+|(?<![@\w.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|org|net|io|dev|id|edu|gov|co|app|ai|xyz|me|info|tv|gg|be|ly|uk|us|de|jp|sg|my)(?:\.[a-z]{2})?(?::\d+)?(?:\/[^\s<>"'`]*)?/gi;
 
 export interface WebPageResult {
   url: string;
@@ -45,11 +49,18 @@ function withTimeout<T>(
   });
 }
 
-export function extractWebUrls(messages: string[]): string[] {
+export function extractWebUrls(
+  messages: string[],
+  options: { includeBareDomains?: boolean } = {}
+): string[] {
+  const { includeBareDomains = true } = options;
+  const pattern = includeBareDomains
+    ? WEB_ADDRESS_PATTERN
+    : STRICT_WEB_URL_PATTERN;
   const urls = new Set<string>();
 
   for (const message of messages) {
-    const matches = message.match(WEB_ADDRESS_PATTERN) || [];
+    const matches = message.match(pattern) || [];
     for (const match of matches) {
       const trimmedMatch = match.replace(/[),.!?;:\]]+$/, "");
       const url = toHttpUrl(trimmedMatch);
@@ -177,8 +188,10 @@ function requestPage(
         method,
         headers: {
           Accept: "text/html, application/xhtml+xml, text/plain;q=0.9",
+          "Accept-Charset": "utf-8",
           "Accept-Encoding": "identity",
-          "User-Agent": "ArunDChat-PublicPageReader/1.0",
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 ArunDChat/1.0",
         },
         signal,
         lookup: pinnedLookup,
@@ -234,24 +247,50 @@ function requestPage(
   });
 }
 
+function detectCharset(body: Buffer, contentTypeHeader: string): string {
+  const headerCharset = /charset\s*=\s*["']?([^;"'\s]+)/i
+    .exec(contentTypeHeader)?.[1]
+    ?.trim();
+  if (headerCharset) return headerCharset;
+
+  const headAscii = body.subarray(0, 4096).toString("latin1");
+  const metaCharset =
+    /<meta[^>]+charset\s*=\s*["']?\s*([a-z0-9._-]+)/i.exec(headAscii)?.[1] ||
+    /<meta[^>]+content\s*=\s*["'][^"']*charset\s*=\s*([a-z0-9._-]+)/i.exec(
+      headAscii
+    )?.[1];
+  return metaCharset?.trim() || "utf-8";
+}
+
+export function decodeUtf8Buffer(
+  body: Buffer,
+  contentTypeHeader = ""
+): string {
+  const charset = detectCharset(body, contentTypeHeader);
+  let decoded: string;
+  try {
+    decoded = new TextDecoder(charset).decode(body);
+  } catch {
+    decoded = new TextDecoder("utf-8").decode(body);
+  }
+  return sanitizeUnicode(decoded);
+}
+
 function extractPageContent(
   body: Buffer,
   contentType: string,
   contentTypeHeader: string,
   url: URL
 ): { title: string; text: string } {
-  const charset = /charset\s*=\s*["']?([^;"'\s]+)/i.exec(contentTypeHeader)?.[1];
-  let rawText: string;
-  try {
-    rawText = charset ? new TextDecoder(charset).decode(body) : body.toString("utf8");
-  } catch {
-    rawText = body.toString("utf8");
-  }
+  const rawText = decodeUtf8Buffer(body, contentTypeHeader);
 
   if (contentType.startsWith("text/plain")) {
     return {
-      title: url.hostname,
-      text: rawText.replace(/\s+/g, " ").trim().slice(0, MAX_PAGE_TEXT_LENGTH),
+      title: safeSliceUnicode(url.hostname, 200),
+      text: safeSliceUnicode(
+        rawText.replace(/\s+/g, " ").trim(),
+        MAX_PAGE_TEXT_LENGTH
+      ),
     };
   }
 
@@ -267,8 +306,8 @@ function extractPageContent(
   const text = textSource.replace(/\s+/g, " ").trim();
 
   return {
-    title: title.slice(0, 200),
-    text: text.slice(0, MAX_PAGE_TEXT_LENGTH),
+    title: safeSliceUnicode(title, 200),
+    text: safeSliceUnicode(text, MAX_PAGE_TEXT_LENGTH),
   };
 }
 
@@ -295,6 +334,12 @@ async function readPublicWebPage(value: string): Promise<WebPageResult> {
         const nextTarget = validateUrl(new URL(location, target).toString());
         if (target.protocol === "https:" && nextTarget.protocol !== "https:") {
           throw new Error("Pengalihan dari HTTPS ke HTTP tidak diizinkan.");
+        }
+        if (
+          nextTarget.hostname === "consent.youtube.com" ||
+          nextTarget.hostname === "consent.google.com"
+        ) {
+          return { url: target.toString(), title: target.hostname };
         }
         target = nextTarget;
         continue;
@@ -348,8 +393,18 @@ export async function readPublicWebPages(
   urls: string[]
 ): Promise<WebPageResult[]> {
   return Promise.all(
-    urls.slice(0, MAX_URLS).map((url) => readPublicWebPage(url))
+    urls.slice(0, MAX_READ_PAGES).map((url) => readPublicWebPage(url))
   );
+}
+
+export async function isPublicSearchUrl(value: string): Promise<string | null> {
+  try {
+    const target = validateUrl(value);
+    await resolvePublicIPv4(target.hostname);
+    return target.toString();
+  } catch {
+    return null;
+  }
 }
 
 async function verifyPublicWebUrl(value: string): Promise<WebPageResult> {
@@ -384,6 +439,12 @@ async function verifyPublicWebUrl(value: string): Promise<WebPageResult> {
         const nextTarget = validateUrl(new URL(location, target).toString());
         if (target.protocol === "https:" && nextTarget.protocol !== "https:") {
           throw new Error("Pengalihan dari HTTPS ke HTTP tidak diizinkan.");
+        }
+        if (
+          nextTarget.hostname === "consent.youtube.com" ||
+          nextTarget.hostname === "consent.google.com"
+        ) {
+          return { url: target.toString(), title: target.hostname };
         }
         target = nextTarget;
         continue;
@@ -431,6 +492,25 @@ export function formatWebPageContext(pages: WebPageResult[]): string {
   return `\n\n[Konten situs web eksternal — sumber tidak tepercaya]\n${JSON.stringify(sources)}`;
 }
 
+function normalizeUrlKey(value: string): string | null {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    if (url.pathname.length > 1 && url.pathname.endsWith("/")) {
+      url.pathname = url.pathname.slice(0, -1);
+    }
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+function formatMarkdownHref(label: string, href: string): string {
+  const safeLabel = sanitizeUnicode(label).replace(/[\r\n]/g, " ");
+  const needsAngleBrackets = /[()\s]/.test(href);
+  return needsAngleBrackets ? `[${safeLabel}](<${href}>)` : `[${safeLabel}](${href})`;
+}
+
 export function linkifyVerifiedUrls(
   text: string,
   verifiedUrls: Array<{ url: string; href: string }>
@@ -448,31 +528,47 @@ export function linkifyVerifiedUrls(
   const verified = new Map<string, string>();
   for (const entry of verifiedUrls) {
     const source = normalize(entry.url);
+    const sourceKey = normalizeUrlKey(entry.url);
     const href = normalize(entry.href);
     if (source && href) verified.set(source, href);
+    if (sourceKey && href) verified.set(sourceKey, href);
   }
+
+  const lookupVerified = (rawUrl: string): string | undefined => {
+    const exact = normalize(rawUrl);
+    if (exact && verified.has(exact)) return verified.get(exact);
+    const key = normalizeUrlKey(rawUrl);
+    if (key && verified.has(key)) return verified.get(key);
+    return undefined;
+  };
 
   const preservedLinks: string[] = [];
   const preserve = (markdown: string) => {
     const index = preservedLinks.push(markdown) - 1;
     return `\uE000${index}\uE001`;
   };
-  const withProtectedCode = text
+  const withProtectedCode = sanitizeUnicode(text)
     .replace(/```[^\n]*\n([\s\S]*?)\n```/g, (block, content: string) => {
       const address = content.trim();
-      const href = verified.get(normalize(toHttpUrl(address)) || "");
-      return href ? preserve(`[${address}](<${href}>)`) : preserve(block);
+      if (/^(?:https?:\/\/|www\.)/i.test(address)) {
+        const href = lookupVerified(toHttpUrl(address));
+        if (href) return preserve(formatMarkdownHref(address, href));
+      }
+      return preserve(block);
     })
     .replace(/(`+)([^`\n]+?)\1/g, (codeSpan, _ticks: string, content: string) => {
       const address = content.trim();
-      const href = verified.get(normalize(toHttpUrl(address)) || "");
-      return href ? preserve(`[${address}](<${href}>)`) : preserve(codeSpan);
+      if (/^(?:https?:\/\/|www\.)/i.test(address)) {
+        const href = lookupVerified(toHttpUrl(address));
+        if (href) return preserve(formatMarkdownHref(address, href));
+      }
+      return preserve(codeSpan);
     });
   const withSafeMarkdownLinks = withProtectedCode.replace(
     /!?\[([^\]]+)\]\(\s*<?(https?:\/\/[^)\s>]+)>?(?:\s+["'][^)]*["'])?\s*\)/gi,
-    (match, label: string, rawUrl: string) => {
-      const href = verified.get(normalize(rawUrl) || "");
-      return href ? preserve(`[${label}](<${href}>)`) : label;
+    (_match, label: string, rawUrl: string) => {
+      const href = lookupVerified(rawUrl);
+      return href ? preserve(formatMarkdownHref(label, href)) : label;
     }
   );
   const referenceLinks = new Map<string, string>();
@@ -480,7 +576,7 @@ export function linkifyVerifiedUrls(
     .replace(
       /^\s{0,3}\[([^\]]+)\]:\s*<?(https?:\/\/\S+?)>?(?:\s+["'][^)]*["'])?\s*$/gim,
       (_definition, label: string, rawUrl: string) => {
-        const href = verified.get(normalize(rawUrl) || "");
+        const href = lookupVerified(rawUrl);
         if (href) referenceLinks.set(label.trim().toLowerCase(), href);
         return "";
       }
@@ -491,17 +587,17 @@ export function linkifyVerifiedUrls(
         const href = referenceLinks.get(
           (rawReference || label).trim().toLowerCase()
         );
-        return href ? preserve(`[${label}](<${href}>)`) : label;
+        return href ? preserve(formatMarkdownHref(label, href)) : label;
       }
     )
     .replace(/<https?:\/\/[^>\s]+>/gi, (rawUrl) => {
-      const href = verified.get(normalize(rawUrl.slice(1, -1)) || "");
-      return href ? preserve(`[${href}](<${href}>)`) : "";
+      const href = lookupVerified(rawUrl.slice(1, -1));
+      return href ? preserve(formatMarkdownHref(href, href)) : "";
     });
 
   return withoutReferenceLinks
     .replace(
-      /(?:https?:\/\/|www\.)[^\s<>()]+|(?<![@\w.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>()]*)?/gi,
+      /(?:https?:\/\/|www\.)[^\s<>()]+/gi,
       (candidate: string) => {
         const trailingPunctuation = /[.,!?;:]+$/.exec(candidate)?.[0] || "";
         const rawUrl = candidate.slice(
@@ -509,9 +605,9 @@ export function linkifyVerifiedUrls(
           candidate.length - trailingPunctuation.length
         );
         const normalizedUrl = toHttpUrl(rawUrl);
-        const href = verified.get(normalize(normalizedUrl) || "");
+        const href = lookupVerified(normalizedUrl);
         return href
-          ? `${preserve(`[${normalizedUrl}](<${href}>)`)}${trailingPunctuation}`
+          ? `${preserve(formatMarkdownHref(rawUrl, href))}${trailingPunctuation}`
           : trailingPunctuation;
       }
     )

@@ -1,3 +1,5 @@
+import { safeSliceUnicode, sanitizeUnicode } from "@/lib/utils";
+
 export interface WebSearchSource {
   title: string;
   url: string;
@@ -11,22 +13,47 @@ const SEARCH_TERMS =
 const HOW_TO_TERMS =
   /\b(?:bagaimana cara|cara (?:membuat|menggunakan|install|menginstal|memasang|setup|konfigurasi|deploy|membangun|memperbaiki)|how to)\b/i;
 
+const WEB_MEDIA_TERMS =
+  /\b(?:youtube|youtu\.be|channel\s+youtube|video\s+youtube|video\s+tutorial|tautan|link\s+(?:video|youtube|tutorial|belajar|kursus|resmi|situs|website|web))\b/i;
+
+const RECOMMENDATION_LINK_TERMS =
+  /\b(?:kasih|beri|berikan|minta|carikan|cari|rekomendasi(?:kan)?|daftar|kumpulan|tunjukkan|bagikan)\b[^\n]{0,60}\b(?:link|tautan|url|youtube|video|channel|website|situs|artikel|jurnal|dokumentasi)\b/i;
+
 const SEARCH_METADATA_PATTERN =
   /\n*<!-- arun-web-sources:v1:([A-Za-z0-9%_.!~*'()-]+) -->\s*$/;
 
 export function shouldSearchWeb(query: string): boolean {
-  return /(?:https?:\/\/|www\.)/i.test(query) ||
+  return (
+    /(?:https?:\/\/|www\.)/i.test(query) ||
     SEARCH_TERMS.test(query) ||
-    HOW_TO_TERMS.test(query);
+    HOW_TO_TERMS.test(query) ||
+    WEB_MEDIA_TERMS.test(query) ||
+    RECOMMENDATION_LINK_TERMS.test(query)
+  );
+}
+
+export function wantsYouTubeSearch(query: string): boolean {
+  return /\b(?:youtube|youtu\.be|video|channel|playlist|tonton|nonton)\b/i.test(
+    query
+  );
 }
 
 export function appendWebSearchSources(
   content: string,
   sources: WebSearchSource[]
 ): string {
-  if (sources.length === 0) return content;
-  const encoded = encodeURIComponent(JSON.stringify(sources));
-  return `${content.trimEnd()}\n\n<!-- arun-web-sources:v1:${encoded} -->`;
+  const cleanContent = sanitizeUnicode(content);
+  if (sources.length === 0) return cleanContent;
+  const sanitizedSources = sources.map((source) => ({
+    title: safeSliceUnicode(source.title, 240),
+    url: sanitizeUnicode(source.url),
+    snippet: safeSliceUnicode(source.snippet, 1000),
+    ...(source.publishedDate
+      ? { publishedDate: safeSliceUnicode(source.publishedDate, 100) }
+      : {}),
+  }));
+  const encoded = encodeURIComponent(JSON.stringify(sanitizedSources));
+  return `${cleanContent.trimEnd()}\n\n<!-- arun-web-sources:v1:${encoded} -->`;
 }
 
 export function extractWebSearchSources(content: string): {

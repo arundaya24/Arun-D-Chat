@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { sanitizeUnicode } from "@/lib/utils";
 import { ChatMessage, ChatModelPreference, ChatSession } from "@/types";
 
 declare global {
@@ -217,7 +218,7 @@ export const localChatsStore = {
       conversation_id: item.conversation_id,
       chat_id: item.conversation_id,
       role: item.role,
-      content: item.content,
+      content: sanitizeUnicode(item.content),
       created_at: now,
     };
 
@@ -253,7 +254,7 @@ export const localChatsStore = {
     const removedIds = new Set(
       conversationMessages.slice(messageIndex + 1).map((message) => message.id)
     );
-    target.content = content;
+    target.content = sanitizeUnicode(content);
     globalThis.__local_messages = (globalThis.__local_messages || []).filter(
       (message) => !removedIds.has(message.id)
     );

@@ -19,8 +19,32 @@ export function formatTime(dateString: string, locale = "id-ID"): string {
   }
 }
 
+export function sanitizeUnicode(value: string): string {
+  if (!value) return "";
+  const normalized =
+    typeof (value as string & { toWellFormed?: () => string }).toWellFormed ===
+    "function"
+      ? (value as string & { toWellFormed: () => string }).toWellFormed()
+      : value.replace(
+          /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/g,
+          (match) => (match.length === 2 ? match[0] : "")
+        );
+
+  return normalized
+    .replace(/\uFEFF|\uFFFD/g, "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
+}
+
+export function safeSliceUnicode(value: string, maxLength: number): string {
+  const clean = sanitizeUnicode(value);
+  if (maxLength <= 0 || !clean) return "";
+  const codePoints = Array.from(clean);
+  if (codePoints.length <= maxLength) return clean;
+  return codePoints.slice(0, maxLength).join("");
+}
+
 export function generateFastTitle(prompt: string): string {
-  const cleaned = prompt
+  const cleaned = sanitizeUnicode(prompt)
     .replace(/^["'`]|["'`]$/g, "")
     .replace(/[\r\n\t]+/g, " ")
     .replace(/\s+/g, " ")
@@ -33,8 +57,8 @@ export function generateFastTitle(prompt: string): string {
 
   if (words.length <= 6) {
     const candidate = words.join(" ");
-    return candidate.slice(0, 38).trim();
+    return safeSliceUnicode(candidate, 38).trim();
   }
 
-  return words.slice(0, 6).join(" ").slice(0, 36).trim();
+  return safeSliceUnicode(words.slice(0, 6).join(" "), 36).trim();
 }

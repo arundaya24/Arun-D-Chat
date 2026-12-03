@@ -2623,6 +2623,8 @@ html.light .copy-code-button:hover {
 
 .markdown-body a {
   color: var(--color-accent-text);
+  cursor: pointer;
+  overflow-wrap: anywhere;
   text-decoration: underline;
   text-underline-offset: 3px;
 }

@@ -22,9 +22,10 @@ import {
   ListChecks,
   Search,
 } from "lucide-react";
-import { MarkdownRenderer } from "./MarkdownRenderer";
+import { MarkdownRenderer, sanitizeHref } from "./MarkdownRenderer";
 import { useLanguage } from "./LanguageProvider";
 import { extractWebSearchSources } from "@/lib/web/search-common";
+import { sanitizeUnicode } from "@/lib/utils";
 
 interface ChatAreaProps {
   messages: Message[];
@@ -229,7 +230,7 @@ export const ChatArea = React.memo(function ChatArea({
             const searchMetadata = isUser
               ? { content: message.content, sources: [] }
               : extractWebSearchSources(message.content);
-            const visibleContent = searchMetadata.content;
+            const visibleContent = sanitizeUnicode(searchMetadata.content);
             const isLastAssistant =
               !isUser && index === messages.length - 1;
 
@@ -330,29 +331,35 @@ export const ChatArea = React.memo(function ChatArea({
                     >
                       <h3 className="web-sources-title">{t("webSources")}</h3>
                       <ol className="web-sources-list">
-                        {searchMetadata.sources.map((source, sourceIndex) => (
-                          <li
-                            className="web-source-card"
-                            key={`${source.url}-${sourceIndex}`}
-                          >
-                            <a
-                              className="web-source-link"
-                              href={source.url}
-                              target="_blank"
-                              rel="noreferrer"
+                        {searchMetadata.sources.map((source, sourceIndex) => {
+                          const safeSourceUrl = sanitizeHref(source.url);
+                          if (!safeSourceUrl) return null;
+                          return (
+                            <li
+                              className="web-source-card"
+                              key={`${safeSourceUrl}-${sourceIndex}`}
                             >
-                              <span>{source.title}</span>
-                              <ExternalLink size={13} aria-hidden="true" />
-                            </a>
-                            <span className="web-source-url">{source.url}</span>
-                            {source.publishedDate && (
-                              <span className="web-source-date">
-                                {t("published")}: {source.publishedDate}
-                              </span>
-                            )}
-                            <p className="web-source-snippet">{source.snippet}</p>
-                          </li>
-                        ))}
+                              <a
+                                className="web-source-link"
+                                href={safeSourceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <span>{sanitizeUnicode(source.title)}</span>
+                                <ExternalLink size={13} aria-hidden="true" />
+                              </a>
+                              <span className="web-source-url">{safeSourceUrl}</span>
+                              {source.publishedDate && (
+                                <span className="web-source-date">
+                                  {t("published")}: {sanitizeUnicode(source.publishedDate)}
+                                </span>
+                              )}
+                              <p className="web-source-snippet">
+                                {sanitizeUnicode(source.snippet)}
+                              </p>
+                            </li>
+                          );
+                        })}
                       </ol>
                     </section>
                   )}
