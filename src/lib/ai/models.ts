@@ -61,8 +61,8 @@ declare global {
 const FALLBACK_MODELS_BY_PROVIDER: Record<AIProvider, AIModelOption[]> = {
   google: [
     {
-      id: "gemini-2.5-flash",
-      displayName: "Gemini 2.5 Flash",
+      id: "gemini-3.5-flash-lite",
+      displayName: "Gemini 3.5 Flash-Lite",
       provider: "google",
       contextLimit: 1048576,
       outputLimit: 65536,
@@ -71,8 +71,8 @@ const FALLBACK_MODELS_BY_PROVIDER: Record<AIProvider, AIModelOption[]> = {
       tier: "free",
     },
     {
-      id: "gemini-2.5-flash-lite",
-      displayName: "Gemini 2.5 Flash-Lite",
+      id: "gemini-3-flash-preview",
+      displayName: "Gemini 3 Flash Preview",
       provider: "google",
       contextLimit: 1048576,
       outputLimit: 65536,

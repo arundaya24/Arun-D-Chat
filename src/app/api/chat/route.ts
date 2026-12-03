@@ -106,7 +106,14 @@ function errorStatus(error: unknown): number | null {
 function isRetryableProviderError(error: unknown): boolean {
   const status = errorStatus(error);
   if (status !== null) {
-    return status === 401 || status === 403 || status === 408 || status === 429 || status >= 500;
+    return (
+      status === 401 ||
+      status === 403 ||
+      status === 404 ||
+      status === 408 ||
+      status === 429 ||
+      status >= 500
+    );
   }
   return (
     error instanceof TypeError ||
@@ -769,7 +776,7 @@ export async function POST(req: Request) {
           (model) => model.provider === "google" && isVisionCapableModel(model)
         ) ||
         catalog.models.find((model) => isVisionCapableModel(model)) ||
-        resolveFallbackModelOption("gemini-2.5-flash", settings);
+        resolveFallbackModelOption("gemini-3.5-flash-lite", settings);
 
       if (!visionCandidate) {
         return NextResponse.json(
