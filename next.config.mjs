@@ -3,7 +3,12 @@ const nextConfig = {
   reactStrictMode: true,
   experimental: {
     serverMinification: false,
-    serverComponentsExternalPackages: [],
+    serverComponentsExternalPackages: [
+      "pdf-parse",
+      "mammoth",
+      "jszip",
+      "read-excel-file",
+    ],
   },
 };
 

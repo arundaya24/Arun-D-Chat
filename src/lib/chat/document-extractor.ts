@@ -1,8 +1,8 @@
 import { generateText } from "ai";
 import * as cheerio from "cheerio";
-import ExcelJS from "exceljs";
 import JSZip from "jszip";
 import mammoth from "mammoth";
+import readXlsxFile from "read-excel-file/node";
 import { createChatModel } from "@/lib/ai/provider";
 import { getAIModelCatalog, isVisionCapableModel } from "@/lib/ai/models";
 import { getProviderKey, loadAISettings } from "@/lib/ai/settings";
@@ -219,75 +219,50 @@ function extractCsvSections(bytes: Uint8Array): {
   };
 }
 
-function formatExcelCellValue(cell: ExcelJS.Cell): string {
-  const value = cell.value;
+function formatExcelCellValue(
+  value: string | number | boolean | Date | null | undefined
+): string {
   if (value === null || value === undefined) return "";
   if (value instanceof Date) {
     return Number.isNaN(value.getTime())
       ? ""
       : value.toISOString().slice(0, 10);
   }
-  if (typeof value === "object") {
-    if ("richText" in value && Array.isArray(value.richText)) {
-      return value.richText.map((part) => part.text || "").join("");
-    }
-    if ("text" in value && typeof value.text === "string") {
-      return value.text;
-    }
-    if ("result" in value && value.result !== undefined) {
-      if (value.result instanceof Date) {
-        return value.result.toISOString().slice(0, 10);
-      }
-      if (typeof value.result === "object" && value.result !== null && "error" in value.result) {
-        return String((value.result as { error: string }).error);
-      }
-      return String(value.result);
-    }
-    if ("error" in value && typeof (value as { error: unknown }).error === "string") {
-      return (value as { error: string }).error;
-    }
-  }
-  return typeof cell.text === "string" && cell.text.trim()
-    ? cell.text.trim()
-    : String(value);
+  return String(value).trim();
 }
 
 async function extractXlsxSections(bytes: Uint8Array): Promise<{
   sections: DocumentSectionInput[];
   unitLabel: string;
 }> {
-  const workbook = new ExcelJS.Workbook();
-  const buffer = Buffer.from(bytes);
-  await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
+  const sheets = await readXlsxFile(Buffer.from(bytes));
 
   const sections: DocumentSectionInput[] = [];
   let nonEmptySheetCount = 0;
 
-  for (const worksheet of workbook.worksheets) {
+  for (const sheet of sheets) {
     const rows: string[][] = [];
-    worksheet.eachRow({ includeEmpty: false }, (row) => {
-      const rowValues: string[] = [];
-      const colCount = Math.max(row.cellCount, row.actualCellCount);
-      for (let col = 1; col <= colCount; col += 1) {
-        rowValues.push(formatExcelCellValue(row.getCell(col)));
-      }
+    for (const rawRow of sheet.data) {
+      const rowValues = rawRow.map((cell) => formatExcelCellValue(cell));
       while (
         rowValues.length > 0 &&
         rowValues[rowValues.length - 1] === ""
       ) {
         rowValues.pop();
       }
-      if (rowValues.some((cellText) => cellText.trim().length > 0)) {
+      if (rowValues.some((cellText) => cellText.length > 0)) {
         rows.push(rowValues);
       }
-    });
+    }
 
     if (rows.length > 0) {
       nonEmptySheetCount += 1;
+      const sheetTitle =
+        sanitizeUnicode(sheet.sheet).trim() || `Sheet ${nonEmptySheetCount}`;
       const table = formatRowsAsMarkdownTable(rows);
       sections.push({
-        label: `Sheet: ${sanitizeUnicode(worksheet.name) || `Sheet ${nonEmptySheetCount}`}`,
-        text: `### Sheet: ${sanitizeUnicode(worksheet.name)}\n\n${table}`,
+        label: `Sheet: ${sheetTitle}`,
+        text: `### Sheet: ${sheetTitle}\n\n${table}`,
       });
     }
   }
@@ -591,8 +566,6 @@ function splitOcrTextIntoPageSections(ocrText: string): DocumentSectionInput[] {
   if (!clean) return [];
 
   const markerRegex = /(?:^|\n)(?:---|###)\s*Halaman\s+(\d+)\s*(?:---)?\s*\n/gi;
-  const matches = Array.from(markerRegex.exec(clean) ? [] : []);
-  void matches;
 
   const sections: DocumentSectionInput[] = [];
   let lastIndex = 0;
