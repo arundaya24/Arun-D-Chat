@@ -1067,6 +1067,24 @@ html.light .composer-attachment-error {
   background: rgba(239, 68, 68, 0.08);
 }
 
+.composer-attachment-success {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.12);
+  color: #34d399;
+  font-size: 11px;
+}
+
+html.light .composer-attachment-success {
+  color: #047857;
+  background: rgba(16, 185, 129, 0.1);
+}
+
 .composer-attachment-error-close {
   display: inline-flex;
   align-items: center;
@@ -1099,6 +1117,62 @@ html.light .composer-attachment-error {
   border: 1px solid var(--color-border);
   border-radius: 10px;
   background: color-mix(in srgb, var(--color-surface) 90%, transparent);
+}
+
+.composer-attachment-card.is-document {
+  max-width: 260px;
+  padding: 6px 28px 6px 7px;
+}
+
+.composer-document-icon {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-surface-raised) 85%, transparent);
+  color: var(--color-ink);
+}
+
+.composer-document-icon.is-pdf {
+  color: #f87171;
+  border-color: rgba(248, 113, 113, 0.28);
+}
+
+.composer-document-icon.is-docx {
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.28);
+}
+
+.composer-document-icon.is-xlsx,
+.composer-document-icon.is-csv {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.28);
+}
+
+.composer-document-icon.is-pptx {
+  color: #fb923c;
+  border-color: rgba(251, 146, 60, 0.28);
+}
+
+html.light .composer-document-icon.is-pdf {
+  color: #dc2626;
+}
+
+html.light .composer-document-icon.is-docx {
+  color: #2563eb;
+}
+
+html.light .composer-document-icon.is-xlsx,
+html.light .composer-document-icon.is-csv {
+  color: #059669;
+}
+
+html.light .composer-document-icon.is-pptx {
+  color: #ea580c;
 }
 
 .composer-attachment-thumb {
@@ -2198,6 +2272,49 @@ html.light .composer-attachment-error {
   max-width: 340px;
   max-height: 280px;
   object-fit: cover;
+}
+
+.message-document-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: min(100%, 540px);
+  margin-bottom: 8px;
+}
+
+.message-document-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 280px;
+  padding: 7px 11px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+}
+
+.message-document-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+  text-align: left;
+}
+
+.message-document-name {
+  overflow: hidden;
+  color: var(--color-ink);
+  font-size: 12px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-document-meta {
+  color: var(--color-subtle);
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 
 .image-lightbox-backdrop {

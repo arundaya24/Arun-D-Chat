@@ -30,8 +30,15 @@ import {
   MAX_IMAGES_PER_MESSAGE,
   normalizeImageMimeType,
   parseValidatedImageAttachment,
-  stripImageAttachments,
+  stripAllMessageAttachments,
 } from "@/lib/chat/attachments";
+import {
+  appendDocumentAttachments,
+  ChatDocumentAttachment,
+  MAX_DOCUMENT_FILE_BYTES,
+  MAX_DOCUMENTS_PER_MESSAGE,
+  normalizeDocumentFormat,
+} from "@/lib/chat/documents";
 import {
   Brain,
   ChevronRight,
@@ -86,8 +93,14 @@ function ChatWorkspace() {
   const [pendingAttachments, setPendingAttachments] = useState<
     ChatImageAttachment[]
   >([]);
-  const [isProcessingImages, setIsProcessingImages] = useState(false);
-  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [pendingDocuments, setPendingDocuments] = useState<
+    ChatDocumentAttachment[]
+  >([]);
+  const [isProcessingAttachments, setIsProcessingAttachments] = useState(false);
+  const [attachmentStatus, setAttachmentStatus] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
 
   const isSubmittingRef = useRef(false);
   const isEditingMessageRef = useRef(false);
@@ -476,7 +489,8 @@ function ChatWorkspace() {
       setIsSidebarOpen(false);
       setErrorMessage(null);
       setPendingAttachments([]);
-      setAttachmentError(null);
+      setPendingDocuments([]);
+      setAttachmentStatus(null);
       setShowScrollToLatest(false);
       setSelectedModelId(defaultModelId);
       setContextUsage(null);
@@ -578,7 +592,8 @@ function ChatWorkspace() {
     setMessages([]);
     setInput("");
     setPendingAttachments([]);
-    setAttachmentError(null);
+    setPendingDocuments([]);
+    setAttachmentStatus(null);
     setErrorMessage(null);
     setShowScrollToLatest(false);
     setIsSidebarOpen(false);
@@ -645,66 +660,135 @@ function ChatWorkspace() {
     setErrorMessage(null);
   }, [setInput]);
 
-  const handleAddImageFiles = useCallback(
+  const handleAddFiles = useCallback(
     async (fileList: FileList | File[]) => {
       const files = Array.from(fileList);
       if (files.length === 0) return;
 
-      setAttachmentError(null);
-      const remainingSlots = MAX_IMAGES_PER_MESSAGE - pendingAttachments.length;
-      if (remainingSlots <= 0) {
-        setAttachmentError(t("tooManyImages"));
-        return;
-      }
+      setAttachmentStatus(null);
+      let remainingImageSlots =
+        MAX_IMAGES_PER_MESSAGE - pendingAttachments.length;
+      let remainingDocSlots =
+        MAX_DOCUMENTS_PER_MESSAGE - pendingDocuments.length;
 
-      const filesToProcess = files.slice(0, remainingSlots);
-      if (files.length > remainingSlots) {
-        setAttachmentError(t("tooManyImages"));
-      }
-
-      setIsProcessingImages(true);
+      setIsProcessingAttachments(true);
       try {
-        const added: ChatImageAttachment[] = [];
-        for (const file of filesToProcess) {
-          const mimeType = normalizeImageMimeType(file.type, file.name);
-          if (!mimeType) {
-            setAttachmentError(t("invalidImageType"));
-            continue;
-          }
-          if (file.size > MAX_IMAGE_FILE_BYTES) {
-            setAttachmentError(t("imageTooLarge"));
-            continue;
-          }
-          try {
-            const attachment = await prepareClientImageAttachment(
-              file,
-              mimeType
-            );
-            if (!attachment) {
-              setAttachmentError(t("imageReadError"));
+        const addedImages: ChatImageAttachment[] = [];
+        const addedDocuments: ChatDocumentAttachment[] = [];
+        let lastError: string | null = null;
+
+        for (const file of files) {
+          const imageMime = normalizeImageMimeType(file.type, file.name);
+          if (imageMime) {
+            if (remainingImageSlots <= 0) {
+              lastError = t("tooManyImages");
               continue;
             }
-            added.push(attachment);
-          } catch {
-            setAttachmentError(t("imageReadError"));
+            if (file.size > MAX_IMAGE_FILE_BYTES) {
+              lastError = t("imageTooLarge");
+              continue;
+            }
+            try {
+              const attachment = await prepareClientImageAttachment(
+                file,
+                imageMime
+              );
+              if (!attachment) {
+                lastError = t("imageReadError");
+                continue;
+              }
+              addedImages.push(attachment);
+              remainingImageSlots -= 1;
+            } catch {
+              lastError = t("imageReadError");
+            }
+            continue;
           }
+
+          const docFormat = normalizeDocumentFormat(file.type, file.name);
+          if (docFormat) {
+            if (remainingDocSlots <= 0) {
+              lastError = t("tooManyDocuments");
+              continue;
+            }
+            if (file.size === 0) {
+              lastError = t("documentReadError");
+              continue;
+            }
+            if (file.size > MAX_DOCUMENT_FILE_BYTES) {
+              lastError = t("documentTooLarge");
+              continue;
+            }
+
+            try {
+              const formData = new FormData();
+              formData.append("file", file);
+              const response = await fetch("/api/documents/extract", {
+                method: "POST",
+                body: formData,
+                signal: AbortSignal.timeout(45_000),
+              });
+              const data = await response.json().catch(() => ({}));
+              if (!response.ok || !data.document) {
+                lastError =
+                  typeof data.error === "string" && data.error
+                    ? data.error
+                    : t("documentReadError");
+                continue;
+              }
+              addedDocuments.push(data.document as ChatDocumentAttachment);
+              remainingDocSlots -= 1;
+            } catch {
+              lastError = t("documentReadError");
+            }
+            continue;
+          }
+
+          lastError = t("invalidFileType");
         }
 
-        if (added.length > 0) {
+        if (addedImages.length > 0) {
           setPendingAttachments((prev) =>
-            [...prev, ...added].slice(0, MAX_IMAGES_PER_MESSAGE)
+            [...prev, ...addedImages].slice(0, MAX_IMAGES_PER_MESSAGE)
           );
         }
+
+        if (addedDocuments.length > 0) {
+          setPendingDocuments((prev) =>
+            [...prev, ...addedDocuments].slice(0, MAX_DOCUMENTS_PER_MESSAGE)
+          );
+        }
+
+        if (lastError) {
+          setAttachmentStatus({ type: "error", message: lastError });
+        } else if (addedDocuments.length > 0) {
+          const latestDoc = addedDocuments[addedDocuments.length - 1];
+          const details = [
+            latestDoc.unitLabel,
+            `${latestDoc.totalChunks} ${t("documentChunksLabel")}`,
+          ]
+            .filter(Boolean)
+            .join(" • ");
+          setAttachmentStatus({
+            type: "success",
+            message: `${t("documentReadyPrefix")} "${latestDoc.name}" (${details})${latestDoc.warning ? ` — ${latestDoc.warning}` : ""}`,
+          });
+        }
       } finally {
-        setIsProcessingImages(false);
+        setIsProcessingAttachments(false);
       }
     },
-    [pendingAttachments.length, t]
+    [pendingAttachments.length, pendingDocuments.length, t]
   );
 
   const handleRemoveAttachment = useCallback((id: string) => {
     setPendingAttachments((prev) => prev.filter((item) => item.id !== id));
-    setAttachmentError(null);
+    setAttachmentStatus(null);
+  }, []);
+
+  const handleRemoveDocument = useCallback((id: string) => {
+    setPendingDocuments((prev) => prev.filter((item) => item.id !== id));
+    setAttachmentStatus(null);
   }, []);
 
   const handleModelChange = useCallback(
@@ -733,10 +817,13 @@ function ChatWorkspace() {
     event.preventDefault();
     const prompt = input.trim();
     const currentAttachments = pendingAttachments;
+    const currentDocuments = pendingDocuments;
     if (
-      (!prompt && currentAttachments.length === 0) ||
+      (!prompt &&
+        currentAttachments.length === 0 &&
+        currentDocuments.length === 0) ||
       isLoading ||
-      isProcessingImages ||
+      isProcessingAttachments ||
       isSubmittingRef.current ||
       isMessagesLoading
     ) {
@@ -744,18 +831,62 @@ function ChatWorkspace() {
     }
 
     setErrorMessage(null);
-    setAttachmentError(null);
+    setAttachmentStatus(null);
     setContextUsage(null);
-    setIsSearchingWeb(Boolean(prompt) && shouldSearchWeb(prompt));
+    const hasExplicitWebAsk =
+      /(?:https?:\/\/|www\.|\b(?:cari(?:kan|in)?\s+(?:di\s+)?(?:web|internet|google|online)|telusuri\s+(?:web|internet)|search\s+(?:the\s+)?web)\b)/i.test(
+        prompt
+      );
+    setIsSearchingWeb(
+      Boolean(prompt) &&
+        shouldSearchWeb(prompt) &&
+        (currentDocuments.length === 0 || hasExplicitWebAsk)
+    );
     const clientContext = getClientSystemContext();
     const sdkAttachments = currentAttachments.map((att) => ({
       name: att.name,
       contentType: att.mimeType,
       url: att.dataUrl,
     }));
+    const contentWithDocuments =
+      currentDocuments.length > 0
+        ? appendDocumentAttachments(prompt, currentDocuments)
+        : prompt;
 
     if (activeChatId) {
       setPendingAttachments([]);
+      setPendingDocuments([]);
+      if (currentDocuments.length > 0) {
+        setInput("");
+        void append(
+          { role: "user", content: contentWithDocuments },
+          {
+            experimental_attachments:
+              sdkAttachments.length > 0 ? sdkAttachments : undefined,
+            body: {
+              chatId: activeChatId,
+              userId: "user_default_01",
+              modelId: selectedModelIdRef.current,
+              clientContext,
+              personalityInstructions,
+              ...(currentAttachments.length > 0
+                ? { attachments: currentAttachments }
+                : {}),
+              documents: currentDocuments,
+            },
+          }
+        ).catch((err) => {
+          console.error("Gagal mengirim dokumen:", err);
+          setPendingAttachments(currentAttachments);
+          setPendingDocuments(currentDocuments);
+          setInput(prompt);
+          setErrorMessage(
+            err instanceof Error ? err.message : t("chatCommunicationError")
+          );
+        });
+        return;
+      }
+
       handleSubmit(event, {
         allowEmptySubmit: currentAttachments.length > 0,
         experimental_attachments:
@@ -776,13 +907,16 @@ function ChatWorkspace() {
 
     setInput("");
     setPendingAttachments([]);
+    setPendingDocuments([]);
     isSubmittingRef.current = true;
 
     void (async () => {
       try {
         const fastTitle = prompt
           ? generateFastTitle(prompt)
-          : "Analisis Gambar";
+          : currentDocuments.length > 0
+            ? generateFastTitle(`Analisis ${currentDocuments[0].name}`)
+            : "Analisis Gambar";
         const res = await fetch("/api/chats", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -814,7 +948,7 @@ function ChatWorkspace() {
         ]);
 
         await append(
-          { role: "user", content: prompt },
+          { role: "user", content: contentWithDocuments },
           {
             experimental_attachments:
               sdkAttachments.length > 0 ? sdkAttachments : undefined,
@@ -827,6 +961,9 @@ function ChatWorkspace() {
               ...(currentAttachments.length > 0
                 ? { attachments: currentAttachments }
                 : {}),
+              ...(currentDocuments.length > 0
+                ? { documents: currentDocuments }
+                : {}),
             },
           }
         );
@@ -834,6 +971,8 @@ function ChatWorkspace() {
         console.error("Gagal mengirim prompt:", err);
         setIsSearchingWeb(false);
         setPendingAttachments(currentAttachments);
+        setPendingDocuments(currentDocuments);
+        setInput(prompt);
         setErrorMessage(
           err instanceof Error ? err.message : t("chatCommunicationError")
         );
@@ -848,8 +987,9 @@ function ChatWorkspace() {
     input,
     isLoading,
     isMessagesLoading,
-    isProcessingImages,
+    isProcessingAttachments,
     pendingAttachments,
+    pendingDocuments,
     personalityInstructions,
     setActiveChatId,
     setChats,
@@ -864,7 +1004,7 @@ function ChatWorkspace() {
     const rawLastUser =
       [...messages].reverse().find((message) => message.role === "user")
         ?.content || "";
-    const lastUserPrompt = stripImageAttachments(rawLastUser).trim();
+    const lastUserPrompt = stripAllMessageAttachments(rawLastUser).trim();
     setIsSearchingWeb(
       Boolean(lastUserPrompt) && shouldSearchWeb(lastUserPrompt)
     );
@@ -925,7 +1065,7 @@ function ChatWorkspace() {
       const editedMessage: Message = {
         id: data.message?.id || messages[messageIndex]?.id || crypto.randomUUID(),
         role: "user",
-        content: editedContent.trim(),
+        content: data.message?.content || editedContent.trim(),
       };
       const updatedMessages = [
         ...messages.slice(0, messageIndex),
@@ -1221,7 +1361,7 @@ function ChatWorkspace() {
           onDrop={(event) => {
             if (event.dataTransfer?.files?.length) {
               event.preventDefault();
-              void handleAddImageFiles(event.dataTransfer.files);
+              void handleAddFiles(event.dataTransfer.files);
             }
           }}
         >
@@ -1257,11 +1397,13 @@ function ChatWorkspace() {
               contextUsage={contextUsage}
               modelNotice={modelNotice}
               attachments={pendingAttachments}
-              onAddImageFiles={handleAddImageFiles}
+              documentAttachments={pendingDocuments}
+              onAddFiles={handleAddFiles}
               onRemoveAttachment={handleRemoveAttachment}
-              isProcessingImages={isProcessingImages}
-              attachmentError={attachmentError}
-              onDismissAttachmentError={() => setAttachmentError(null)}
+              onRemoveDocument={handleRemoveDocument}
+              isProcessingAttachments={isProcessingAttachments}
+              attachmentStatus={attachmentStatus}
+              onDismissAttachmentStatus={() => setAttachmentStatus(null)}
             />
           </footer>
         </div>

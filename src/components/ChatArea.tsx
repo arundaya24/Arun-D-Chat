@@ -39,7 +39,6 @@ import {
   parseValidatedImageAttachment,
 } from "@/lib/chat/attachments";
 import {
-  ChatDocumentAttachment,
   extractDocumentAttachments,
 } from "@/lib/chat/documents";
 import { sanitizeUnicode } from "@/lib/utils";
