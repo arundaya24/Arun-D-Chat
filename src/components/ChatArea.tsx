@@ -24,10 +24,16 @@ import {
   Search,
   ChevronDown,
   ChevronUp,
+  X,
 } from "lucide-react";
 import { MarkdownRenderer, sanitizeHref } from "./MarkdownRenderer";
 import { useLanguage } from "./LanguageProvider";
 import { extractWebSearchSources } from "@/lib/web/search-common";
+import {
+  ChatImageAttachment,
+  extractImageAttachments,
+  parseValidatedImageAttachment,
+} from "@/lib/chat/attachments";
 import { sanitizeUnicode } from "@/lib/utils";
 
 interface ChatAreaProps {
@@ -68,9 +74,14 @@ export const ChatArea = React.memo(function ChatArea({
   const { t } = useLanguage();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
+  const lastShowScrollRef = useRef(false);
   const prevMessagesLengthRef = useRef(messages.length);
   const prevActiveChatIdRef = useRef<string | null>(activeChatId || null);
   const isSwitchingChatRef = useRef(false);
+  const [lightboxImage, setLightboxImage] = useState<{
+    src: string;
+    name: string;
+  } | null>(null);
   const [editingMessageIndex, setEditingMessageIndex] = useState<number | null>(
     null
   );
@@ -78,13 +89,23 @@ export const ChatArea = React.memo(function ChatArea({
   const [pendingEditIndex, setPendingEditIndex] = useState<number | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
 
+  const notifyScrollToLatest = useCallback(
+    (show: boolean) => {
+      if (lastShowScrollRef.current !== show) {
+        lastShowScrollRef.current = show;
+        onShowScrollToLatestChange(show);
+      }
+    },
+    [onShowScrollToLatestChange]
+  );
+
   const scrollToBottom = useCallback(() => {
     const container = scrollContainerRef.current;
     if (!container) return;
     container.scrollTop = container.scrollHeight;
     isNearBottomRef.current = true;
-    onShowScrollToLatestChange(false);
-  }, [onShowScrollToLatestChange]);
+    notifyScrollToLatest(false);
+  }, [notifyScrollToLatest]);
 
   useEffect(() => {
     scrollToLatestRef.current = scrollToBottom;
@@ -97,14 +118,26 @@ export const ChatArea = React.memo(function ChatArea({
     setEditingMessageIndex(null);
     setPendingEditIndex(null);
     setEditError(null);
+    setLightboxImage(null);
   }, [activeChatId]);
+
+  useEffect(() => {
+    if (!lightboxImage) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setLightboxImage(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [lightboxImage]);
 
   const handleScroll = () => {
     if (!scrollContainerRef.current) return;
     const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef.current;
     const distanceToBottom = scrollHeight - scrollTop - clientHeight;
     isNearBottomRef.current = distanceToBottom < 100;
-    onShowScrollToLatestChange(
+    notifyScrollToLatest(
       distanceToBottom >= 100 && messages.length > 0 && !isMessagesLoading
     );
   };
@@ -124,17 +157,23 @@ export const ChatArea = React.memo(function ChatArea({
     }
 
     if (chatChanged || isSwitchingChatRef.current) {
-      scrollToBottom();
+      container.scrollTop = container.scrollHeight;
+      isNearBottomRef.current = true;
       prevMessagesLengthRef.current = messages.length;
 
       const rafId = requestAnimationFrame(() => {
-        scrollToBottom();
+        if (scrollContainerRef.current) {
+          scrollContainerRef.current.scrollTop =
+            scrollContainerRef.current.scrollHeight;
+        }
+        isNearBottomRef.current = true;
+        notifyScrollToLatest(false);
         isSwitchingChatRef.current = false;
       });
 
       return () => cancelAnimationFrame(rafId);
     }
-  }, [activeChatId, isMessagesLoading, messages.length, scrollToBottom]);
+  }, [activeChatId, isMessagesLoading, messages.length, notifyScrollToLatest]);
 
   useEffect(() => {
     if (isMessagesLoading || isSwitchingChatRef.current) return;
@@ -159,14 +198,18 @@ export const ChatArea = React.memo(function ChatArea({
     if (!stack) return;
 
     const observer = new ResizeObserver(() => {
-      if (isSwitchingChatRef.current || isNearBottomRef.current) {
-        scrollToBottom();
+      if (
+        scrollContainerRef.current &&
+        (isSwitchingChatRef.current || isNearBottomRef.current)
+      ) {
+        scrollContainerRef.current.scrollTop =
+          scrollContainerRef.current.scrollHeight;
       }
     });
 
     observer.observe(stack);
     return () => observer.disconnect();
-  }, [activeChatId, isMessagesLoading, scrollToBottom]);
+  }, [activeChatId, isMessagesLoading]);
 
   const saveEditedMessage = async (
     messageIndex: number,
@@ -233,15 +276,22 @@ export const ChatArea = React.memo(function ChatArea({
             const searchMetadata = isUser
               ? { content: message.content, sources: [] }
               : extractWebSearchSources(message.content);
-            const visibleContent = sanitizeUnicode(searchMetadata.content);
+            const imageMetadata = isUser
+              ? extractMessageImages(message, searchMetadata.content)
+              : { content: searchMetadata.content, attachments: [] };
+            const visibleContent = sanitizeUnicode(imageMetadata.content);
+            const messageAttachments = imageMetadata.attachments;
             const hasVisibleBody =
-              isUser ||
               editingMessageIndex === index ||
               visibleContent.trim().length > 0;
             const isLastAssistant =
               !isUser && index === messages.length - 1;
 
-            if (!hasVisibleBody && searchMetadata.sources.length === 0) {
+            if (
+              !hasVisibleBody &&
+              messageAttachments.length === 0 &&
+              searchMetadata.sources.length === 0
+            ) {
               return null;
             }
 
@@ -267,6 +317,35 @@ export const ChatArea = React.memo(function ChatArea({
                     editingMessageIndex === index ? " is-editing" : ""
                   }`}
                 >
+                  {isUser && messageAttachments.length > 0 && (
+                    <div
+                      className={`message-attachments${
+                        messageAttachments.length === 1 ? " is-single" : ""
+                      }`}
+                    >
+                      {messageAttachments.map((attachment) => (
+                        <button
+                          key={attachment.id}
+                          type="button"
+                          onClick={() =>
+                            setLightboxImage({
+                              src: attachment.dataUrl,
+                              name: attachment.name,
+                            })
+                          }
+                          className="message-attachment-button"
+                          title={attachment.name}
+                        >
+                          <img
+                            src={attachment.dataUrl}
+                            alt={attachment.name || t("uploadedImageAlt")}
+                            className="message-attachment-image"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   {hasVisibleBody && (
                     <div
                       className={`message-content${isUser ? " is-user" : ""}${
@@ -355,7 +434,7 @@ export const ChatArea = React.memo(function ChatArea({
                           type="button"
                           onClick={() => {
                             setEditingMessageIndex(index);
-                            setEditText(message.content);
+                            setEditText(visibleContent);
                             setEditError(null);
                           }}
                           className="edit-message-button active:scale-95"
@@ -407,7 +486,11 @@ export const ChatArea = React.memo(function ChatArea({
                     <span></span>
                     <span></span>
                   </div>
-                  <span className="font-mono text-[11px]">{t("processingResponse")}</span>
+                  <span className="font-mono text-[11px]">
+                    {hasTrailingUserImages(messages)
+                      ? t("analyzingImages")
+                      : t("processingResponse")}
+                  </span>
                 </div>
               </div>
             </div>
@@ -415,9 +498,75 @@ export const ChatArea = React.memo(function ChatArea({
 
         </div>
       )}
+
+      {lightboxImage && (
+        <div
+          className="image-lightbox-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxImage.name || t("uploadedImageAlt")}
+          onClick={() => setLightboxImage(null)}
+        >
+          <button
+            type="button"
+            className="image-lightbox-close"
+            onClick={() => setLightboxImage(null)}
+            aria-label={t("closeImagePreview")}
+          >
+            <X size={18} />
+          </button>
+          <img
+            src={lightboxImage.src}
+            alt={lightboxImage.name || t("uploadedImageAlt")}
+            className="image-lightbox-img"
+            onClick={(event) => event.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 });
+
+function extractMessageImages(
+  message: Message,
+  rawContent: string
+): { content: string; attachments: ChatImageAttachment[] } {
+  const { content, attachments: embedded } = extractImageAttachments(rawContent);
+  const liveAttachments = Array.isArray(message.experimental_attachments)
+    ? message.experimental_attachments
+        .map((att, idx) =>
+          parseValidatedImageAttachment({
+            id: `live_${idx}`,
+            name: att.name,
+            contentType: att.contentType,
+            url: att.url,
+          })
+        )
+        .filter((att): att is ChatImageAttachment => att !== null)
+    : [];
+
+  const merged: ChatImageAttachment[] = [];
+  const seen = new Set<string>();
+  for (const item of [...liveAttachments, ...embedded]) {
+    if (!seen.has(item.dataUrl)) {
+      seen.add(item.dataUrl);
+      merged.push(item);
+    }
+  }
+  return { content, attachments: merged };
+}
+
+function hasTrailingUserImages(messages: Message[]): boolean {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === "user") {
+      return (
+        extractMessageImages(messages[i], messages[i].content).attachments
+          .length > 0
+      );
+    }
+  }
+  return false;
+}
 
 function formatSourceHost(rawUrl: string): string {
   try {

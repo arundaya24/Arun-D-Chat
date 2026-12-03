@@ -25,6 +25,14 @@ import { generateFastTitle } from "@/lib/utils";
 import { MAX_PERSONALITY_INSTRUCTIONS_LENGTH } from "@/lib/ai/personality";
 import { shouldSearchWeb } from "@/lib/web/search-common";
 import {
+  ChatImageAttachment,
+  MAX_IMAGE_FILE_BYTES,
+  MAX_IMAGES_PER_MESSAGE,
+  normalizeImageMimeType,
+  parseValidatedImageAttachment,
+  stripImageAttachments,
+} from "@/lib/chat/attachments";
+import {
   Brain,
   ChevronRight,
   Menu,
@@ -75,12 +83,18 @@ function ChatWorkspace() {
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
   const [isSearchingWeb, setIsSearchingWeb] = useState(false);
+  const [pendingAttachments, setPendingAttachments] = useState<
+    ChatImageAttachment[]
+  >([]);
+  const [isProcessingImages, setIsProcessingImages] = useState(false);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
 
   const isSubmittingRef = useRef(false);
   const isEditingMessageRef = useRef(false);
   const settingsControlRef = useRef<HTMLDivElement>(null);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const activeChatIdRef = useRef<string | null>(null);
+  const selectedModelIdRef = useRef<string | null>(null);
   const loadingChatIdRef = useRef<string | null>(null);
   const selectChatAbortControllerRef = useRef<AbortController | null>(null);
   const messagesCacheRef = useRef<Map<string, Message[]>>(new Map());
@@ -98,6 +112,10 @@ function ChatWorkspace() {
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
   }, [activeChatId]);
+
+  useEffect(() => {
+    selectedModelIdRef.current = selectedModelId;
+  }, [selectedModelId]);
 
   useEffect(() => {
     if (!isSettingsOpen) return;
@@ -337,6 +355,7 @@ function ChatWorkspace() {
   } = useChat({
     api: "/api/chat",
     keepLastMessageOnError: true,
+    experimental_throttle: 45,
     body: {
       chatId: activeChatId,
       userId: "user_default_01",
@@ -347,7 +366,10 @@ function ChatWorkspace() {
       setIsSearchingWeb(false);
       const modelId = response.headers.get("x-arun-model-id");
       const fallbackFrom = response.headers.get("x-arun-fallback-from");
-      if (modelId) setSelectedModelId(modelId);
+      if (modelId && modelId !== selectedModelIdRef.current) {
+        selectedModelIdRef.current = modelId;
+        setSelectedModelId(modelId);
+      }
       if (fallbackFrom && modelId) {
         const selectedModel = models.find((model) => model.id === modelId);
         setModelNotice(
@@ -453,6 +475,8 @@ function ChatWorkspace() {
       setActiveChatId(chatId);
       setIsSidebarOpen(false);
       setErrorMessage(null);
+      setPendingAttachments([]);
+      setAttachmentError(null);
       setShowScrollToLatest(false);
       setSelectedModelId(defaultModelId);
       setContextUsage(null);
@@ -553,6 +577,8 @@ function ChatWorkspace() {
     setActiveChatId(null);
     setMessages([]);
     setInput("");
+    setPendingAttachments([]);
+    setAttachmentError(null);
     setErrorMessage(null);
     setShowScrollToLatest(false);
     setIsSidebarOpen(false);
@@ -619,68 +645,151 @@ function ChatWorkspace() {
     setErrorMessage(null);
   }, [setInput]);
 
-  const handleModelChange = useCallback(async (modelId: string) => {
-    if (isLoading) return;
-    const chatId = activeChatIdRef.current;
-    if (chatId) {
+  const handleAddImageFiles = useCallback(
+    async (fileList: FileList | File[]) => {
+      const files = Array.from(fileList);
+      if (files.length === 0) return;
+
+      setAttachmentError(null);
+      const remainingSlots = MAX_IMAGES_PER_MESSAGE - pendingAttachments.length;
+      if (remainingSlots <= 0) {
+        setAttachmentError(t("tooManyImages"));
+        return;
+      }
+
+      const filesToProcess = files.slice(0, remainingSlots);
+      if (files.length > remainingSlots) {
+        setAttachmentError(t("tooManyImages"));
+      }
+
+      setIsProcessingImages(true);
       try {
-        const response = await fetch(`/api/chats/${chatId}/model`, {
+        const added: ChatImageAttachment[] = [];
+        for (const file of filesToProcess) {
+          const mimeType = normalizeImageMimeType(file.type, file.name);
+          if (!mimeType) {
+            setAttachmentError(t("invalidImageType"));
+            continue;
+          }
+          if (file.size > MAX_IMAGE_FILE_BYTES) {
+            setAttachmentError(t("imageTooLarge"));
+            continue;
+          }
+          try {
+            const attachment = await prepareClientImageAttachment(
+              file,
+              mimeType
+            );
+            if (!attachment) {
+              setAttachmentError(t("imageReadError"));
+              continue;
+            }
+            added.push(attachment);
+          } catch {
+            setAttachmentError(t("imageReadError"));
+          }
+        }
+
+        if (added.length > 0) {
+          setPendingAttachments((prev) =>
+            [...prev, ...added].slice(0, MAX_IMAGES_PER_MESSAGE)
+          );
+        }
+      } finally {
+        setIsProcessingImages(false);
+      }
+    },
+    [pendingAttachments.length, t]
+  );
+
+  const handleRemoveAttachment = useCallback((id: string) => {
+    setPendingAttachments((prev) => prev.filter((item) => item.id !== id));
+    setAttachmentError(null);
+  }, []);
+
+  const handleModelChange = useCallback(
+    (modelId: string) => {
+      if (isLoading) return;
+      selectedModelIdRef.current = modelId;
+      setSelectedModelId(modelId);
+      setContextUsage(null);
+      setModelNotice(null);
+
+      const chatId = activeChatIdRef.current;
+      if (chatId) {
+        void fetch(`/api/chats/${chatId}/model`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ modelId }),
+        }).catch((error) => {
+          console.warn("Gagal menyimpan preferensi model:", error);
         });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          throw new Error(data.error || "Gagal menyimpan model percakapan.");
-        }
-      } catch (error) {
-        setErrorMessage(
-          error instanceof Error ? error.message : "Gagal menyimpan model."
-        );
-        return;
       }
-    }
-    setSelectedModelId(modelId);
-    setContextUsage(null);
-    setModelNotice(null);
-  }, [isLoading]);
+    },
+    [isLoading]
+  );
 
   const handleChatSubmit = useCallback((event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const prompt = input.trim();
-    if (!prompt || isLoading || isSubmittingRef.current || isMessagesLoading) return;
+    const currentAttachments = pendingAttachments;
+    if (
+      (!prompt && currentAttachments.length === 0) ||
+      isLoading ||
+      isProcessingImages ||
+      isSubmittingRef.current ||
+      isMessagesLoading
+    ) {
+      return;
+    }
 
     setErrorMessage(null);
+    setAttachmentError(null);
     setContextUsage(null);
-    setIsSearchingWeb(shouldSearchWeb(prompt));
+    setIsSearchingWeb(Boolean(prompt) && shouldSearchWeb(prompt));
     const clientContext = getClientSystemContext();
+    const sdkAttachments = currentAttachments.map((att) => ({
+      name: att.name,
+      contentType: att.mimeType,
+      url: att.dataUrl,
+    }));
 
     if (activeChatId) {
+      setPendingAttachments([]);
       handleSubmit(event, {
+        allowEmptySubmit: currentAttachments.length > 0,
+        experimental_attachments:
+          sdkAttachments.length > 0 ? sdkAttachments : undefined,
         body: {
           chatId: activeChatId,
           userId: "user_default_01",
-          modelId: selectedModelId,
+          modelId: selectedModelIdRef.current,
           clientContext,
           personalityInstructions,
+          ...(currentAttachments.length > 0
+            ? { attachments: currentAttachments }
+            : {}),
         },
       });
       return;
     }
 
     setInput("");
+    setPendingAttachments([]);
     isSubmittingRef.current = true;
 
     void (async () => {
       try {
-        const fastTitle = generateFastTitle(prompt);
+        const fastTitle = prompt
+          ? generateFastTitle(prompt)
+          : "Analisis Gambar";
         const res = await fetch("/api/chats", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             title: fastTitle,
             userId: "user_default_01",
-            modelId: selectedModelId,
+            modelId: selectedModelIdRef.current,
           }),
         });
 
@@ -692,20 +801,6 @@ function ChatWorkspace() {
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         };
-
-        if (selectedModelId) {
-          const modelResponse = await fetch(`/api/chats/${newChat.id}/model`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ modelId: selectedModelId }),
-          });
-          const modelData = await modelResponse.json().catch(() => ({}));
-          if (!modelResponse.ok) {
-            throw new Error(
-              modelData.error || "Gagal menyimpan model percakapan."
-            );
-          }
-        }
 
         setActiveChatId(newChat.id);
         activeChatIdRef.current = newChat.id;
@@ -721,18 +816,24 @@ function ChatWorkspace() {
         await append(
           { role: "user", content: prompt },
           {
+            experimental_attachments:
+              sdkAttachments.length > 0 ? sdkAttachments : undefined,
             body: {
               chatId: newChat.id,
               userId: "user_default_01",
-              modelId: selectedModelId,
+              modelId: selectedModelIdRef.current,
               clientContext,
               personalityInstructions,
+              ...(currentAttachments.length > 0
+                ? { attachments: currentAttachments }
+                : {}),
             },
           }
         );
       } catch (err) {
         console.error("Gagal mengirim prompt:", err);
         setIsSearchingWeb(false);
+        setPendingAttachments(currentAttachments);
         setErrorMessage(
           err instanceof Error ? err.message : t("chatCommunicationError")
         );
@@ -747,8 +848,9 @@ function ChatWorkspace() {
     input,
     isLoading,
     isMessagesLoading,
+    isProcessingImages,
+    pendingAttachments,
     personalityInstructions,
-    selectedModelId,
     setActiveChatId,
     setChats,
     setContextUsage,
@@ -759,16 +861,19 @@ function ChatWorkspace() {
 
   const handleReload = useCallback(() => {
     if (isLoading || !activeChatId) return;
-    const lastUserPrompt =
+    const rawLastUser =
       [...messages].reverse().find((message) => message.role === "user")
         ?.content || "";
-    setIsSearchingWeb(shouldSearchWeb(lastUserPrompt));
+    const lastUserPrompt = stripImageAttachments(rawLastUser).trim();
+    setIsSearchingWeb(
+      Boolean(lastUserPrompt) && shouldSearchWeb(lastUserPrompt)
+    );
     setContextUsage(null);
     reload({
       body: {
         chatId: activeChatId,
         userId: "user_default_01",
-        modelId: selectedModelId,
+        modelId: selectedModelIdRef.current,
         clientContext: getClientSystemContext(),
         personalityInstructions,
       },
@@ -779,7 +884,6 @@ function ChatWorkspace() {
     messages,
     personalityInstructions,
     reload,
-    selectedModelId,
     setContextUsage,
   ]);
 
@@ -1107,7 +1211,20 @@ function ChatWorkspace() {
           </div>
         </header>
 
-        <div className={`workspace-body${isEmptyChat ? " is-empty" : ""}`}>
+        <div
+          className={`workspace-body${isEmptyChat ? " is-empty" : ""}`}
+          onDragOver={(event) => {
+            if (event.dataTransfer?.types?.includes("Files")) {
+              event.preventDefault();
+            }
+          }}
+          onDrop={(event) => {
+            if (event.dataTransfer?.files?.length) {
+              event.preventDefault();
+              void handleAddImageFiles(event.dataTransfer.files);
+            }
+          }}
+        >
           <ChatArea
             messages={messages}
             displayName={displayName || t("defaultUserName")}
@@ -1139,6 +1256,12 @@ function ChatWorkspace() {
               onModelChange={handleModelChange}
               contextUsage={contextUsage}
               modelNotice={modelNotice}
+              attachments={pendingAttachments}
+              onAddImageFiles={handleAddImageFiles}
+              onRemoveAttachment={handleRemoveAttachment}
+              isProcessingImages={isProcessingImages}
+              attachmentError={attachmentError}
+              onDismissAttachmentError={() => setAttachmentError(null)}
             />
           </footer>
         </div>
@@ -1168,5 +1291,94 @@ function ChatWorkspace() {
         }}
       />
     </div>
+  );
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("Invalid file data"));
+      }
+    };
+    reader.onerror = () => reject(new Error("Failed to read file"));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function maybeOptimizeImageDataUrl(
+  dataUrl: string,
+  mimeType: "image/jpeg" | "image/png" | "image/webp",
+  fileSize: number
+): Promise<string> {
+  const MAX_DIMENSION = 2048;
+  const OPTIMIZE_THRESHOLD_BYTES = 1_400_000;
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const needsResize =
+        img.width > MAX_DIMENSION ||
+        img.height > MAX_DIMENSION ||
+        fileSize > OPTIMIZE_THRESHOLD_BYTES;
+      if (!needsResize) {
+        resolve(dataUrl);
+        return;
+      }
+
+      const scale = Math.min(
+        1,
+        MAX_DIMENSION / Math.max(img.width, img.height)
+      );
+      const width = Math.max(1, Math.round(img.width * scale));
+      const height = Math.max(1, Math.round(img.height * scale));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      const outputMime = mimeType === "image/png" ? "image/png" : mimeType;
+      const optimized = canvas.toDataURL(outputMime, 0.9);
+      resolve(optimized.length < dataUrl.length ? optimized : dataUrl);
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+async function prepareClientImageAttachment(
+  file: File,
+  mimeType: "image/jpeg" | "image/png" | "image/webp"
+): Promise<ChatImageAttachment | null> {
+  const rawDataUrl = await readFileAsDataUrl(file);
+  const directCheck = parseValidatedImageAttachment({
+    id: crypto.randomUUID(),
+    name: file.name,
+    mimeType,
+    dataUrl: rawDataUrl,
+  });
+  if (!directCheck) return null;
+
+  const optimizedDataUrl = await maybeOptimizeImageDataUrl(
+    directCheck.dataUrl,
+    mimeType,
+    directCheck.size
+  );
+
+  return (
+    parseValidatedImageAttachment({
+      id: directCheck.id,
+      name: file.name,
+      mimeType,
+      dataUrl: optimizedDataUrl,
+    }) || directCheck
   );
 }
