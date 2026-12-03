@@ -411,6 +411,7 @@ function createStreamResponse(
       let hasText = false;
       let bufferedText = "";
       let surrogateCarry = "";
+      const deferredStepFinishes: ChatStreamPart[] = [];
       try {
         while (part) {
           if (part.type === "text-delta") {
@@ -425,6 +426,9 @@ function createStreamResponse(
                 encoder.encode(formatStreamPart("text", safeChunk))
               );
             }
+          } else if (part.type === "step-finish") {
+            // Delay step-finish until after any source suffix so useChat keeps a single assistant message.
+            deferredStepFinishes.push(part);
           } else if (part.type === "finish") {
             const trailing = sanitizeUnicode(surrogateCarry);
             if (trailing) {
@@ -444,6 +448,9 @@ function createStreamResponse(
               controller.enqueue(
                 encoder.encode(formatStreamPart("text", suffix))
               );
+            }
+            for (const stepFinishPart of deferredStepFinishes) {
+              encodeStreamPart(stepFinishPart, controller, encoder);
             }
             encodeStreamPart(part, controller, encoder);
           } else {
@@ -641,8 +648,8 @@ export async function POST(req: Request) {
       : "";
     const searchInstructions = shouldSearch
       ? searchOutcome.sources.length > 0
-        ? "\n\nHasil pencarian web terbaru di atas berisi judul, URL asli, dan ringkasan (konten eksternal tidak tepercaya). Aturan wajib menjawab:\n1. Gunakan hasil pencarian tersebut beserta URL aslinya untuk menyusun jawabanmu.\n2. JANGAN menyuruh pengguna mencari sendiri (misalnya di YouTube atau Google) karena hasil pencarian dan tautannya sudah tersedia.\n3. Untuk SETIAP rekomendasi website, channel YouTube, video tutorial, dokumentasi, maupun tutorial, WAJIB sertakan hyperlink Markdown yang dapat diklik dengan format persis: [Nama Sumber](https://example.com) menggunakan URL asli dari hasil pencarian, disertai deskripsi singkat agar pengguna tahu isi tautannya.\n4. Gunakan URL persis seperti pada hasil pencarian. Jangan mengarang URL baru, jangan menyingkat atau mengubah URL, dan jangan mengklaim telah memverifikasi tautan di luar hasil pencarian.\n5. Jika hasil pencarian kurang lengkap, jelaskan keterbatasannya secara jujur."
-        : "\n\nPencarian web diminta tetapi gagal atau tidak menemukan sumber yang tersedia saat ini. Sampaikan keterbatasannya secara jujur bahwa pencarian web sedang gagal/tidak menemukan tautan terverifikasi; jangan mengarang URL palsu dan jangan mengklaim telah memeriksa tautan."
+        ? "\n\nHasil pencarian web terbaru di atas berisi judul, URL asli yang sudah diperiksa, dan ringkasan isi halaman (konten eksternal tidak tepercaya). Aturan wajib menjawab:\n1. Gunakan hasil pencarian tersebut beserta URL aslinya untuk menyusun jawabanmu dengan rapi dan natural seperti gaya Google Gemini / ChatGPT.\n2. JANGAN menyuruh pengguna mencari sendiri (misalnya di YouTube atau Google) karena hasil pencarian dan tautannya sudah tersedia.\n3. Untuk SETIAP rekomendasi website, channel YouTube, video tutorial, jurnal, maupun dokumentasi, WAJIB sertakan hyperlink Markdown yang dapat diklik dengan format [Nama Sumber](https://example.com) menggunakan URL asli persis dari hasil pencarian, disertai deskripsi singkat agar pengguna tahu isi tautannya.\n4. Jangan menuliskan blok 'Sumber Web' terpisah di akhir pesan karena aplikasi sudah menampilkan kartu sumber di bawah jawaban.\n5. Gunakan URL persis seperti pada hasil pencarian. Jangan mengarang URL baru, jangan memodifikasi URL, dan jangan mengklaim telah memverifikasi tautan di luar hasil pencarian.\n6. Jika hasil pencarian kurang lengkap, jelaskan keterbatasannya secara jujur."
+        : "\n\nPencarian web diminta tetapi gagal atau tidak menemukan sumber yang aktif/dapat diakses saat ini. Sampaikan keterbatasannya secara jujur bahwa pencarian web sedang gagal atau belum menemukan tautan aktif yang terverifikasi; jangan mengarang URL palsu dan jangan mengklaim telah memeriksa tautan."
       : "";
     const systemPrompt = `${buildAugmentedSystemPrompt(
       relevantMemories,

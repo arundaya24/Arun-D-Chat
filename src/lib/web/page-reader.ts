@@ -407,6 +407,185 @@ export async function isPublicSearchUrl(value: string): Promise<string | null> {
   }
 }
 
+const ERROR_PAGE_TITLE_PATTERN =
+  /\b(?:404|not found|halaman tidak ditemukan|502 bad gateway|503 service unavailable|504 gateway|just a moment|attention required|access denied|error 404|page not found)\b/i;
+
+function requestSnippet(
+  url: URL,
+  address: string,
+  signal: AbortSignal,
+  maxBytes = 48_000
+): Promise<PageResponse> {
+  return new Promise((resolve, reject) => {
+    const pinnedLookup: LookupFunction = (_hostname, options, callback) => {
+      if (options.all) {
+        callback(null, [{ address, family: 4 }]);
+      } else {
+        callback(null, address, 4);
+      }
+    };
+    const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(
+      url,
+      {
+        method: "GET",
+        headers: {
+          Accept:
+            "text/html, application/xhtml+xml, application/pdf, text/plain;q=0.9",
+          "Accept-Charset": "utf-8",
+          "Accept-Encoding": "identity",
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        },
+        signal,
+        lookup: pinnedLookup,
+      },
+      (response) => {
+        response.on("error", reject);
+        const statusCode = response.statusCode || 0;
+        if (statusCode >= 300 && statusCode < 400) {
+          const headers = response.headers;
+          response.destroy();
+          resolve({ statusCode, headers, body: Buffer.alloc(0) });
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        let receivedBytes = 0;
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          resolve({
+            statusCode,
+            headers: response.headers,
+            body: Buffer.concat(chunks),
+          });
+        };
+
+        response.on("data", (chunk: Buffer | string) => {
+          if (settled) return;
+          const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          const remaining = maxBytes - receivedBytes;
+          if (remaining <= 0) {
+            finish();
+            response.destroy();
+            return;
+          }
+          chunks.push(
+            buffer.length > remaining ? buffer.subarray(0, remaining) : buffer
+          );
+          receivedBytes += Math.min(buffer.length, remaining);
+          if (receivedBytes >= maxBytes) {
+            finish();
+            response.destroy();
+          }
+        });
+        response.on("end", finish);
+        response.on("close", finish);
+      }
+    );
+
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+export async function verifyAndInspectSearchUrl(value: string): Promise<{
+  url: string;
+  title?: string;
+  excerpt?: string;
+} | null> {
+  let target: URL;
+  try {
+    target = validateUrl(value);
+  } catch {
+    return null;
+  }
+
+  const host = target.hostname.toLowerCase();
+  if (
+    host === "youtube.com" ||
+    host === "www.youtube.com" ||
+    host === "youtu.be" ||
+    host === "m.youtube.com"
+  ) {
+    const publicUrl = await isPublicSearchUrl(target.toString());
+    return publicUrl ? { url: publicUrl } : null;
+  }
+
+  try {
+    const signal = AbortSignal.timeout(5_500);
+    for (let redirects = 0; ; redirects += 1) {
+      const address = await resolvePublicIPv4(target.hostname);
+      let response: PageResponse;
+      try {
+        response = await requestSnippet(target, address, signal);
+      } catch {
+        return null;
+      }
+
+      if (response.statusCode >= 300 && response.statusCode < 400) {
+        const location = response.headers.location;
+        if (!location || redirects >= MAX_REDIRECTS) {
+          return null;
+        }
+        const nextTarget = validateUrl(new URL(location, target).toString());
+        if (target.protocol === "https:" && nextTarget.protocol !== "https:") {
+          return null;
+        }
+        if (
+          nextTarget.hostname === "consent.youtube.com" ||
+          nextTarget.hostname === "consent.google.com"
+        ) {
+          return { url: target.toString() };
+        }
+        target = nextTarget;
+        continue;
+      }
+
+      if (response.statusCode < 200 || response.statusCode >= 400) {
+        return null;
+      }
+
+      const contentTypeHeader = String(response.headers["content-type"] || "");
+      const contentType = contentTypeHeader
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
+      const contentEncoding = String(
+        response.headers["content-encoding"] || "identity"
+      ).toLowerCase();
+
+      if (
+        contentEncoding === "identity" &&
+        (contentType === "text/html" ||
+          contentType === "application/xhtml+xml" ||
+          contentType === "text/plain") &&
+        response.body.length > 0
+      ) {
+        const extracted = extractPageContent(
+          response.body,
+          contentType,
+          contentTypeHeader,
+          target
+        );
+        if (ERROR_PAGE_TITLE_PATTERN.test(extracted.title)) {
+          return null;
+        }
+        return {
+          url: target.toString(),
+          title: extracted.title,
+          excerpt: safeSliceUnicode(extracted.text, 700),
+        };
+      }
+
+      return { url: target.toString() };
+    }
+  } catch {
+    return null;
+  }
+}
+
 async function verifyPublicWebUrl(value: string): Promise<WebPageResult> {
   let target: URL | null = null;
   try {

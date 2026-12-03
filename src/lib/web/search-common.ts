@@ -8,16 +8,16 @@ export interface WebSearchSource {
 }
 
 const SEARCH_TERMS =
-  /\b(?:terkini|terbaru|saat ini|sekarang|hari ini|minggu ini|bulan ini|tahun ini|berita|kabar|harga|kurs|cuaca|jadwal|skor|hasil|rilis|update|tutorial|panduan|dokumentasi|docs?|referensi|rujukan|sumber|sitasi|carikan|cari web|telusuri|search|latest|current|right now|today|this week|this month|this year|news|price|pricing|exchange rate|weather|schedule|score|release|documentation|reference|references|sources|citation|citations|tutorial|guide|look up|find online|how to)\b/i;
+  /\b(?:terkini|terbaru|saat ini|sekarang|hari ini|minggu ini|bulan ini|tahun ini|berita|kabar|harga|kurs|cuaca|jadwal|skor|hasil|rilis|update|tutorial|panduan|dokumentasi|docs?|referensi|rujukan|sumber|sitasi|jurnal|makalah|paper|skripsi|artikel|penelitian|riset|carikan|cariin|cari web|telusuri|search|latest|current|right now|today|this week|this month|this year|news|price|pricing|exchange rate|weather|schedule|score|release|documentation|reference|references|sources|citation|citations|journal|guide|look up|find online|how to)\b/i;
 
 const HOW_TO_TERMS =
   /\b(?:bagaimana cara|cara (?:membuat|menggunakan|install|menginstal|memasang|setup|konfigurasi|deploy|membangun|memperbaiki)|how to)\b/i;
 
 const WEB_MEDIA_TERMS =
-  /\b(?:youtube|youtu\.be|channel\s+youtube|video\s+youtube|video\s+tutorial|tautan|link\s+(?:video|youtube|tutorial|belajar|kursus|resmi|situs|website|web))\b/i;
+  /\b(?:youtube|youtu\.be|channel\s+youtube|video\s+youtube|video\s+tutorial|tautan|link\s+(?:video|youtube|tutorial|belajar|kursus|resmi|situs|website|web|jurnal|artikel))\b/i;
 
 const RECOMMENDATION_LINK_TERMS =
-  /\b(?:kasih|beri|berikan|minta|carikan|cari|rekomendasi(?:kan)?|daftar|kumpulan|tunjukkan|bagikan)\b[^\n]{0,60}\b(?:link|tautan|url|youtube|video|channel|website|situs|artikel|jurnal|dokumentasi)\b/i;
+  /\b(?:kasih|beri|berikan|minta|carikan|cariin|cari|nyari|rekomendasi(?:kan|in)?|referensi(?:in)?|daftar|kumpulan|tunjukkan|tunjukin|bagikan|info(?:kan)?)\b[^\n]{0,70}\b(?:link|tautan|url|youtube|video|channel|website|web|situs|artikel|jurnal|makalah|paper|penelitian|dokumen|dokumentasi|pdf|ebook|kursus|belajar)\b/i;
 
 const SEARCH_METADATA_PATTERN =
   /\n*<!-- arun-web-sources:v1:([A-Za-z0-9%_.!~*'()-]+) -->\s*$/;
@@ -34,6 +34,12 @@ export function shouldSearchWeb(query: string): boolean {
 
 export function wantsYouTubeSearch(query: string): boolean {
   return /\b(?:youtube|youtu\.be|video|channel|playlist|tonton|nonton)\b/i.test(
+    query
+  );
+}
+
+export function wantsAcademicSearch(query: string): boolean {
+  return /\b(?:jurnal|journal|makalah|paper|skripsi|tesis|riset|penelitian|ilmiah|doi|scholar|akademik|academic|research)\b/i.test(
     query
   );
 }

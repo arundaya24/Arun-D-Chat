@@ -1,17 +1,30 @@
 import { load } from "cheerio";
 import { safeSliceUnicode, sanitizeUnicode } from "@/lib/utils";
-import { decodeUtf8Buffer, isPublicSearchUrl } from "@/lib/web/page-reader";
-import { wantsYouTubeSearch, type WebSearchSource } from "@/lib/web/search-common";
+import {
+  decodeUtf8Buffer,
+  verifyAndInspectSearchUrl,
+} from "@/lib/web/page-reader";
+import {
+  wantsAcademicSearch,
+  wantsYouTubeSearch,
+  type WebSearchSource,
+} from "@/lib/web/search-common";
 
 const TAVILY_API_URL = "https://api.tavily.com/search";
+const BING_RSS_URL = "https://www.bing.com/search";
 const DUCKDUCKGO_HTML_URL = "https://html.duckduckgo.com/html/";
 const DUCKDUCKGO_LITE_URL = "https://lite.duckduckgo.com/lite/";
 const YOUTUBE_SEARCH_URL = "https://www.youtube.com/results";
-const SEARCH_TIMEOUT_MS = 10_000;
+const OPENALEX_API_URL = "https://api.openalex.org/works";
+const CROSSREF_API_URL = "https://api.crossref.org/works";
+const SEARCH_TIMEOUT_MS = 6_500;
+const MAX_CANDIDATES_TO_VERIFY = 10;
 const MAX_SEARCH_RESULTS = 6;
 const MAX_RESPONSE_BYTES = 1_500_000;
 const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const APP_USER_AGENT =
+  "ArunDChat/1.0 (https://github.com/arundaya24/Arun-D-Chat)";
 
 interface TavilySearchResult {
   title?: unknown;
@@ -59,6 +72,19 @@ export async function searchWeb(
   };
 }
 
+function buildCleanSearchQuery(query: string): string {
+  const cleaned = query
+    .replace(
+      /\b(?:tolong|coba|yang|dong|nih|bre|bro|gan|min|kak|bang|cariin|carikan|cari|nyari|kasih|beri|berikan|minta|rekomendasi(?:kan|in)?|referensiin|tunjukkan|tunjukin|bagikan|info(?:kan)?|link|tautan|url|di youtube|youtube|versi|tentang|mengenai|soal|buat|untuk|aja|saja|dong)\b/gi,
+      " "
+    )
+    .replace(/\b(?:bahasa\s+indo|b\.?\s*indo)\b/gi, "bahasa indonesia")
+    .replace(/[?!.,;:()[\]"']+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned.length >= 3 ? cleaned : query.trim();
+}
+
 async function searchWithTavily(
   query: string,
   acceptLanguage?: string
@@ -67,7 +93,7 @@ async function searchWithTavily(
   if (!apiKey) return { sources: [], status: "not_configured" };
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), SEARCH_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), 9_000);
 
   try {
     const language = acceptLanguage
@@ -85,7 +111,7 @@ async function searchWithTavily(
         query: safeSliceUnicode(query, 1500),
         topic: isNewsQuery(query) ? "news" : "general",
         search_depth: "basic",
-        max_results: MAX_SEARCH_RESULTS,
+        max_results: MAX_CANDIDATES_TO_VERIFY,
         include_answer: false,
         include_raw_content: false,
         include_published_date: true,
@@ -118,7 +144,7 @@ async function searchWithTavily(
           .filter((result): result is WebSearchSource => result !== null)
       : [];
 
-    const sources = await validateSearchCandidates(candidates);
+    const sources = await verifySearchCandidates(candidates);
     return {
       sources,
       status: sources.length > 0 ? "ok" : "empty",
@@ -139,39 +165,80 @@ async function searchPublicWeb(
   acceptLanguage?: string
 ): Promise<WebSearchOutcome> {
   const isYouTube = wantsYouTubeSearch(query);
-  const youtubePromise = isYouTube
-    ? searchYouTube(query, acceptLanguage)
-    : Promise.resolve<WebSearchOutcome>({ sources: [], status: "empty" });
-  const ddgPromise = searchDuckDuckGo(query, acceptLanguage);
+  const isAcademic = wantsAcademicSearch(query);
+  const cleanQuery = buildCleanSearchQuery(query);
 
-  const [youtubeOutcome, ddgOutcome] = await Promise.all([
-    youtubePromise,
-    ddgPromise,
-  ]);
+  const tasks: Array<Promise<WebSearchOutcome>> = [
+    searchDuckDuckGo(cleanQuery, acceptLanguage),
+    searchBingRss(cleanQuery, acceptLanguage),
+  ];
 
-  const merged = isYouTube
-    ? [...youtubeOutcome.sources, ...ddgOutcome.sources]
-    : [...ddgOutcome.sources, ...youtubeOutcome.sources];
-  const sources = await validateSearchCandidates(merged);
+  if (isYouTube) {
+    tasks.unshift(searchYouTube(cleanQuery, acceptLanguage));
+  }
+
+  if (isAcademic) {
+    tasks.unshift(searchOpenAlex(cleanQuery));
+    tasks.push(searchCrossref(cleanQuery));
+  }
+
+  if (!isYouTube) {
+    tasks.push(searchWikipedia(cleanQuery, query));
+  }
+
+  const outcomes = await Promise.all(tasks);
+  const merged = prioritizeCandidates(
+    outcomes.flatMap((outcome) => outcome.sources),
+    cleanQuery
+  );
+  const sources = await verifySearchCandidates(merged);
 
   if (sources.length > 0) {
     return { sources, status: "ok" };
   }
 
-  if (
-    youtubeOutcome.status === "failed" &&
-    ddgOutcome.status === "failed"
-  ) {
-    return { sources: [], status: "failed" };
-  }
-
+  const anyFailed = outcomes.some((outcome) => outcome.status === "failed");
+  const anyEmpty = outcomes.some((outcome) => outcome.status === "empty");
   return {
     sources: [],
-    status:
-      youtubeOutcome.status === "failed" || ddgOutcome.status === "failed"
-        ? "failed"
-        : "empty",
+    status: anyFailed && !anyEmpty ? "failed" : anyFailed ? "failed" : "empty",
   };
+}
+
+function prioritizeCandidates(
+  candidates: WebSearchSource[],
+  cleanQuery: string
+): WebSearchSource[] {
+  const queryTerms = cleanQuery
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((token) => token.length >= 3);
+
+  const unique: WebSearchSource[] = [];
+  const seen = new Set<string>();
+  for (const item of candidates) {
+    if (!seen.has(item.url)) {
+      seen.add(item.url);
+      unique.push(item);
+    }
+  }
+
+  return unique.sort((a, b) => scoreCandidate(b, queryTerms) - scoreCandidate(a, queryTerms));
+}
+
+function scoreCandidate(source: WebSearchSource, queryTerms: string[]): number {
+  const haystack = `${source.title} ${source.snippet} ${source.url}`.toLowerCase();
+  let score = 0;
+  for (const term of queryTerms) {
+    if (haystack.includes(term)) score += 2;
+  }
+  if (/scribd\.com|slideshare\.net|coursehero\.com/i.test(source.url)) {
+    score -= 3;
+  }
+  if (/youtube\.com\/(?:watch|playlist|@)/i.test(source.url)) {
+    score += 1;
+  }
+  return score;
 }
 
 async function fetchPublicText(
@@ -214,20 +281,230 @@ async function fetchPublicText(
   }
 }
 
+async function searchBingRss(
+  query: string,
+  acceptLanguage?: string
+): Promise<WebSearchOutcome> {
+  try {
+    const url = `${BING_RSS_URL}?q=${encodeURIComponent(safeSliceUnicode(query, 300))}&format=rss`;
+    const xml = await fetchPublicText(url, {
+      headers: {
+        Accept: "application/rss+xml, application/xml, text/xml;q=0.9",
+        "Accept-Language":
+          acceptLanguage || "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+      },
+    });
+    const $ = load(xml, { xmlMode: true });
+    const candidates: WebSearchSource[] = [];
+    $("item").each((_idx, el) => {
+      const row = $(el);
+      const title = row.find("title").first().text().trim();
+      const link = row.find("link").first().text().trim();
+      const description = row.find("description").first().text().trim();
+      const pubDate = row.find("pubDate").first().text().trim();
+      const candidate = normalizeCandidate({
+        title,
+        url: link,
+        snippet: description || title,
+        ...(pubDate ? { publishedDate: pubDate } : {}),
+      });
+      if (candidate) candidates.push(candidate);
+    });
+    return {
+      sources: candidates.slice(0, MAX_CANDIDATES_TO_VERIFY),
+      status: candidates.length > 0 ? "ok" : "empty",
+    };
+  } catch (error) {
+    console.warn(
+      "Bing RSS search failed:",
+      error instanceof Error ? error.message : "unknown error"
+    );
+    return { sources: [], status: "failed" };
+  }
+}
+
+async function searchOpenAlex(query: string): Promise<WebSearchOutcome> {
+  try {
+    const academicQuery = query.replace(/\b(?:jurnal|paper|makalah|riset|penelitian)\b/gi, " ").replace(/\s+/g, " ").trim() || query;
+    const url = `${OPENALEX_API_URL}?search=${encodeURIComponent(safeSliceUnicode(academicQuery, 250))}&per-page=6`;
+    const jsonText = await fetchPublicText(url, {
+      headers: {
+        "User-Agent": APP_USER_AGENT,
+        Accept: "application/json",
+      },
+    });
+    const payload = JSON.parse(jsonText) as {
+      results?: Array<{
+        title?: string;
+        doi?: string | null;
+        publication_year?: number;
+        primary_location?: {
+          landing_page_url?: string | null;
+          source?: { display_name?: string | null } | null;
+        } | null;
+        open_access?: { oa_url?: string | null } | null;
+      }>;
+    };
+
+    const candidates: WebSearchSource[] = [];
+    for (const work of payload.results || []) {
+      const targetUrl =
+        work.open_access?.oa_url ||
+        work.primary_location?.landing_page_url ||
+        work.doi;
+      if (!work.title || !targetUrl) continue;
+      const venue = work.primary_location?.source?.display_name;
+      const snippet = [
+        "Artikel ilmiah OpenAlex",
+        venue ? `Sumber: ${venue}` : "",
+        work.publication_year ? `Tahun: ${work.publication_year}` : "",
+        work.doi ? `DOI: ${work.doi}` : "",
+      ]
+        .filter(Boolean)
+        .join(" | ");
+      const candidate = normalizeCandidate({
+        title: work.title,
+        url: targetUrl,
+        snippet,
+        ...(work.publication_year
+          ? { publishedDate: String(work.publication_year) }
+          : {}),
+      });
+      if (candidate) candidates.push(candidate);
+    }
+
+    return {
+      sources: candidates,
+      status: candidates.length > 0 ? "ok" : "empty",
+    };
+  } catch (error) {
+    console.warn(
+      "OpenAlex search failed:",
+      error instanceof Error ? error.message : "unknown error"
+    );
+    return { sources: [], status: "failed" };
+  }
+}
+
+async function searchCrossref(query: string): Promise<WebSearchOutcome> {
+  try {
+    const academicQuery = query.replace(/\b(?:jurnal|paper|makalah|riset|penelitian)\b/gi, " ").replace(/\s+/g, " ").trim() || query;
+    const url = `${CROSSREF_API_URL}?query=${encodeURIComponent(safeSliceUnicode(academicQuery, 250))}&rows=5`;
+    const jsonText = await fetchPublicText(url, {
+      headers: {
+        "User-Agent": APP_USER_AGENT,
+        Accept: "application/json",
+      },
+    });
+    const payload = JSON.parse(jsonText) as {
+      message?: {
+        items?: Array<{
+          title?: string[];
+          URL?: string;
+          "container-title"?: string[];
+          published?: { "date-parts"?: number[][] };
+        }>;
+      };
+    };
+
+    const candidates: WebSearchSource[] = [];
+    for (const item of payload.message?.items || []) {
+      const title = item.title?.[0];
+      const targetUrl = item.URL;
+      if (!title || !targetUrl) continue;
+      const journal = item["container-title"]?.[0];
+      const year = item.published?.["date-parts"]?.[0]?.[0];
+      const candidate = normalizeCandidate({
+        title,
+        url: targetUrl,
+        snippet: [
+          "Publikasi ilmiah Crossref",
+          journal ? `Jurnal: ${journal}` : "",
+          year ? `Tahun: ${year}` : "",
+        ]
+          .filter(Boolean)
+          .join(" | "),
+        ...(year ? { publishedDate: String(year) } : {}),
+      });
+      if (candidate) candidates.push(candidate);
+    }
+
+    return {
+      sources: candidates,
+      status: candidates.length > 0 ? "ok" : "empty",
+    };
+  } catch (error) {
+    console.warn(
+      "Crossref search failed:",
+      error instanceof Error ? error.message : "unknown error"
+    );
+    return { sources: [], status: "failed" };
+  }
+}
+
+async function searchWikipedia(
+  cleanQuery: string,
+  rawQuery: string
+): Promise<WebSearchOutcome> {
+  const isIndonesian =
+    /\b(?:indonesia|bahasa|apa|cara|sejarah|jurnal|penjajahan|tutorial|panduan)\b/i.test(
+      rawQuery
+    );
+  const host = isIndonesian ? "id.wikipedia.org" : "en.wikipedia.org";
+  try {
+    const url = `https://${host}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+      safeSliceUnicode(cleanQuery, 200)
+    )}&format=json&srlimit=3`;
+    const jsonText = await fetchPublicText(url, {
+      headers: {
+        "User-Agent": APP_USER_AGENT,
+        Accept: "application/json",
+      },
+    });
+    const payload = JSON.parse(jsonText) as {
+      query?: {
+        search?: Array<{ title?: string; snippet?: string; timestamp?: string }>;
+      };
+    };
+
+    const candidates: WebSearchSource[] = [];
+    for (const item of payload.query?.search || []) {
+      if (!item.title) continue;
+      const pageUrl = `https://${host}/wiki/${encodeURIComponent(
+        item.title.replace(/ /g, "_")
+      )}`;
+      const cleanSnippet = item.snippet
+        ? load(`<span>${item.snippet}</span>`).text().trim()
+        : item.title;
+      const candidate = normalizeCandidate({
+        title: `${item.title} — Wikipedia`,
+        url: pageUrl,
+        snippet: cleanSnippet || item.title,
+      });
+      if (candidate) candidates.push(candidate);
+    }
+
+    return {
+      sources: candidates,
+      status: candidates.length > 0 ? "ok" : "empty",
+    };
+  } catch {
+    return { sources: [], status: "failed" };
+  }
+}
+
 async function searchYouTube(
   query: string,
   acceptLanguage?: string
 ): Promise<WebSearchOutcome> {
   try {
-    const cleanQuery = query
-      .replace(/\b(?:kasih|berikan|minta|carikan|tolong|link|url|tautan|di youtube|youtube)\b/gi, " ")
-      .replace(/\s+/g, " ")
-      .trim() || query;
+    const cleanQuery = query.trim();
     const url = `${YOUTUBE_SEARCH_URL}?search_query=${encodeURIComponent(cleanQuery)}`;
     const html = await fetchPublicText(url, {
       headers: {
         Accept: "text/html,application/xhtml+xml",
-        "Accept-Language": acceptLanguage || "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Accept-Language":
+          acceptLanguage || "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
       },
     });
 
@@ -309,7 +586,9 @@ function readYouTubeText(value: unknown): string {
     return sanitizeUnicode(
       record.runs
         .map((run) =>
-          run && typeof run === "object" && typeof (run as { text?: unknown }).text === "string"
+          run &&
+          typeof run === "object" &&
+          typeof (run as { text?: unknown }).text === "string"
             ? (run as { text: string }).text
             : ""
         )
@@ -319,7 +598,9 @@ function readYouTubeText(value: unknown): string {
   return "";
 }
 
-function extractYouTubeChannelUrl(renderer: Record<string, unknown>): string | undefined {
+function extractYouTubeChannelUrl(
+  renderer: Record<string, unknown>
+): string | undefined {
   const owners = [
     renderer.ownerText,
     renderer.longBylineText,
@@ -354,7 +635,10 @@ function extractYouTubeCandidates(root: unknown): WebSearchSource[] {
   const seenUrls = new Set<string>();
   const channelExtras: WebSearchSource[] = [];
 
-  const addResult = (target: WebSearchSource[], item: WebSearchSource | null) => {
+  const addResult = (
+    target: WebSearchSource[],
+    item: WebSearchSource | null
+  ) => {
     if (!item || seenUrls.has(item.url)) return;
     seenUrls.add(item.url);
     target.push(item);
@@ -385,11 +669,7 @@ function extractYouTubeCandidates(root: unknown): WebSearchSource[] {
       if (title && typeof navUrl === "string" && navUrl.startsWith("/")) {
         const subText = readYouTubeText(ch.subscriberCountText);
         const descText = readYouTubeText(ch.descriptionSnippet);
-        const snippet = [
-          "Channel YouTube resmi",
-          subText,
-          descText,
-        ]
+        const snippet = ["Channel YouTube resmi", subText, descText]
           .filter(Boolean)
           .join(" — ");
         addResult(
@@ -433,9 +713,7 @@ function extractYouTubeCandidates(root: unknown): WebSearchSource[] {
           normalizeCandidate({
             title: channelName ? `${title} — ${channelName}` : title,
             url: `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
-            snippet:
-              metaParts.join(" | ") ||
-              `Video YouTube: ${title}`,
+            snippet: metaParts.join(" | ") || `Video YouTube: ${title}`,
             ...(published ? { publishedDate: published } : {}),
           })
         );
@@ -476,7 +754,8 @@ async function searchDuckDuckGo(
       headers: {
         "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
         Accept: "text/html,application/xhtml+xml",
-        "Accept-Language": acceptLanguage || "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Accept-Language":
+          acceptLanguage || "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
         Referer: "https://html.duckduckgo.com/",
       },
       body: formBody.toString(),
@@ -492,7 +771,8 @@ async function searchDuckDuckGo(
       {
         headers: {
           Accept: "text/html,application/xhtml+xml",
-          "Accept-Language": acceptLanguage || "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+          "Accept-Language":
+            acceptLanguage || "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
         },
       }
     );
@@ -550,7 +830,12 @@ function parseDuckDuckGoHtml(html: string): WebSearchSource[] {
     const title = anchor.text().replace(/\s+/g, " ").trim();
     const rawHref = anchor.attr("href") || "";
     const resolvedUrl = unwrapDuckDuckGoHref(rawHref);
-    const snippet = row.find(".result__snippet").first().text().replace(/\s+/g, " ").trim();
+    const snippet = row
+      .find(".result__snippet")
+      .first()
+      .text()
+      .replace(/\s+/g, " ")
+      .trim();
 
     if (!title || !resolvedUrl) return;
     const candidate = normalizeCandidate({
@@ -561,7 +846,7 @@ function parseDuckDuckGoHtml(html: string): WebSearchSource[] {
     if (candidate) candidates.push(candidate);
   });
 
-  return candidates.slice(0, MAX_SEARCH_RESULTS);
+  return candidates.slice(0, MAX_CANDIDATES_TO_VERIFY);
 }
 
 function parseDuckDuckGoLite(html: string): WebSearchSource[] {
@@ -590,10 +875,10 @@ function parseDuckDuckGoLite(html: string): WebSearchSource[] {
     if (candidate) candidates.push(candidate);
   });
 
-  return candidates.slice(0, MAX_SEARCH_RESULTS);
+  return candidates.slice(0, MAX_CANDIDATES_TO_VERIFY);
 }
 
-async function validateSearchCandidates(
+async function verifySearchCandidates(
   candidates: WebSearchSource[]
 ): Promise<WebSearchSource[]> {
   const uniqueCandidates = candidates.filter(
@@ -602,15 +887,40 @@ async function validateSearchCandidates(
   );
   if (uniqueCandidates.length === 0) return [];
 
-  const sliced = uniqueCandidates.slice(0, MAX_SEARCH_RESULTS);
-  const validatedUrls = await Promise.all(
-    sliced.map((candidate) => isPublicSearchUrl(candidate.url))
+  const toInspect = uniqueCandidates.slice(0, MAX_CANDIDATES_TO_VERIFY);
+  const inspectedList = await Promise.all(
+    toInspect.map((candidate) => verifyAndInspectSearchUrl(candidate.url))
   );
 
-  return sliced.flatMap((candidate, index) => {
-    const validUrl = validatedUrls[index];
-    return validUrl ? [{ ...candidate, url: validUrl }] : [];
-  });
+  const verified: WebSearchSource[] = [];
+  const seenFinalUrls = new Set<string>();
+
+  for (let i = 0; i < toInspect.length; i += 1) {
+    const candidate = toInspect[i];
+    const inspected = inspectedList[i];
+    if (!inspected) continue;
+    if (seenFinalUrls.has(inspected.url)) continue;
+    seenFinalUrls.add(inspected.url);
+
+    const enrichedSnippet =
+      inspected.excerpt && inspected.excerpt.length > candidate.snippet.length
+        ? `${candidate.snippet} — Isi halaman: ${inspected.excerpt}`
+        : candidate.snippet;
+
+    verified.push({
+      ...candidate,
+      url: inspected.url,
+      title:
+        inspected.title && candidate.title.length < 10
+          ? safeSliceUnicode(inspected.title, 240)
+          : candidate.title,
+      snippet: safeSliceUnicode(enrichedSnippet, 1000),
+    });
+
+    if (verified.length >= MAX_SEARCH_RESULTS) break;
+  }
+
+  return verified;
 }
 
 function isTavilyResult(value: unknown): value is TavilySearchResult {

@@ -15,12 +15,15 @@ import {
   Copy,
   Check,
   ExternalLink,
+  Globe,
   Pencil,
   RotateCcw,
   MessageCircle,
   Lightbulb,
   ListChecks,
   Search,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { MarkdownRenderer, sanitizeHref } from "./MarkdownRenderer";
 import { useLanguage } from "./LanguageProvider";
@@ -231,8 +234,16 @@ export const ChatArea = React.memo(function ChatArea({
               ? { content: message.content, sources: [] }
               : extractWebSearchSources(message.content);
             const visibleContent = sanitizeUnicode(searchMetadata.content);
+            const hasVisibleBody =
+              isUser ||
+              editingMessageIndex === index ||
+              visibleContent.trim().length > 0;
             const isLastAssistant =
               !isUser && index === messages.length - 1;
+
+            if (!hasVisibleBody && searchMetadata.sources.length === 0) {
+              return null;
+            }
 
             return (
               <div
@@ -256,112 +267,82 @@ export const ChatArea = React.memo(function ChatArea({
                     editingMessageIndex === index ? " is-editing" : ""
                   }`}
                 >
-                  <div
-                    className={`message-content${isUser ? " is-user" : ""}${
-                      editingMessageIndex === index ? " is-editing" : ""
-                    }`}
-                  >
-                    {isUser && editingMessageIndex === index ? (
-                      <div className="message-edit-form">
-                        <textarea
-                          autoFocus
-                          value={editText}
-                          onChange={(event) => setEditText(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === "Escape") {
-                              setEditingMessageIndex(null);
-                              setEditError(null);
-                            } else if (
-                              event.key === "Enter" &&
-                              (event.metaKey || event.ctrlKey)
-                            ) {
-                              event.preventDefault();
-                              void saveEditedMessage(index, message.content);
-                            }
-                          }}
-                          placeholder={t("editMessagePlaceholder")}
-                          aria-label={t("editMessage")}
-                          disabled={pendingEditIndex === index}
-                          className="message-edit-textarea"
-                        />
-                        {editError && (
-                          <p className="message-edit-error" role="alert">
-                            {editError}
-                          </p>
-                        )}
-                        <div className="message-edit-actions">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingMessageIndex(null);
-                              setEditError(null);
+                  {hasVisibleBody && (
+                    <div
+                      className={`message-content${isUser ? " is-user" : ""}${
+                        editingMessageIndex === index ? " is-editing" : ""
+                      }`}
+                    >
+                      {isUser && editingMessageIndex === index ? (
+                        <div className="message-edit-form">
+                          <textarea
+                            autoFocus
+                            value={editText}
+                            onChange={(event) => setEditText(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Escape") {
+                                setEditingMessageIndex(null);
+                                setEditError(null);
+                              } else if (
+                                event.key === "Enter" &&
+                                (event.metaKey || event.ctrlKey)
+                              ) {
+                                event.preventDefault();
+                                void saveEditedMessage(index, message.content);
+                              }
                             }}
+                            placeholder={t("editMessagePlaceholder")}
+                            aria-label={t("editMessage")}
                             disabled={pendingEditIndex === index}
-                            className="message-edit-button active:scale-95"
-                          >
-                            {t("cancel")}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void saveEditedMessage(index, message.content)
-                            }
-                            disabled={
-                              pendingEditIndex === index || !editText.trim()
-                            }
-                            className="message-edit-button is-primary active:scale-95"
-                          >
-                            {pendingEditIndex === index
-                              ? t("saving")
-                              : t("saveMessageEdit")}
-                          </button>
+                            className="message-edit-textarea"
+                          />
+                          {editError && (
+                            <p className="message-edit-error" role="alert">
+                              {editError}
+                            </p>
+                          )}
+                          <div className="message-edit-actions">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMessageIndex(null);
+                                setEditError(null);
+                              }}
+                              disabled={pendingEditIndex === index}
+                              className="message-edit-button active:scale-95"
+                            >
+                              {t("cancel")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void saveEditedMessage(index, message.content)
+                              }
+                              disabled={
+                                pendingEditIndex === index || !editText.trim()
+                              }
+                              className="message-edit-button is-primary active:scale-95"
+                            >
+                              {pendingEditIndex === index
+                                ? t("saving")
+                                : t("saveMessageEdit")}
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ) : isUser ? (
-                      visibleContent
-                    ) : (
-                      <MarkdownRenderer content={visibleContent} />
-                    )}
-                  </div>
+                      ) : isUser ? (
+                        visibleContent
+                      ) : (
+                        <MarkdownRenderer content={visibleContent} />
+                      )}
+                    </div>
+                  )}
 
                   {!isUser && searchMetadata.sources.length > 0 && (
-                    <section
-                      className="web-sources"
-                      aria-label={t("webSources")}
-                    >
-                      <h3 className="web-sources-title">{t("webSources")}</h3>
-                      <ol className="web-sources-list">
-                        {searchMetadata.sources.map((source, sourceIndex) => {
-                          const safeSourceUrl = sanitizeHref(source.url);
-                          if (!safeSourceUrl) return null;
-                          return (
-                            <li
-                              className="web-source-card"
-                              key={`${safeSourceUrl}-${sourceIndex}`}
-                            >
-                              <a
-                                className="web-source-link"
-                                href={safeSourceUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                              >
-                                <span>{sanitizeUnicode(source.title)}</span>
-                                <ExternalLink size={13} aria-hidden="true" />
-                              </a>
-                              <span className="web-source-url">{safeSourceUrl}</span>
-                              {source.publishedDate && (
-                                <span className="web-source-date">
-                                  {t("published")}: {sanitizeUnicode(source.publishedDate)}
-                                </span>
-                              )}
-                              <p className="web-source-snippet">
-                                {sanitizeUnicode(source.snippet)}
-                              </p>
-                            </li>
-                          );
-                        })}
-                      </ol>
-                    </section>
+                    <WebSourcesSection
+                      sources={searchMetadata.sources}
+                      label={t("webSources")}
+                      publishedLabel={t("published")}
+                    />
                   )}
 
                   {isUser &&
@@ -437,6 +418,124 @@ export const ChatArea = React.memo(function ChatArea({
     </div>
   );
 });
+
+function formatSourceHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.replace(/^www\./i, "");
+  } catch {
+    return rawUrl;
+  }
+}
+
+function WebSourcesSection({
+  sources,
+  label,
+  publishedLabel,
+}: {
+  sources: Array<{
+    title: string;
+    url: string;
+    snippet: string;
+    publishedDate?: string;
+  }>;
+  label: string;
+  publishedLabel: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  const validSources = sources
+    .map((source) => {
+      const safeUrl = sanitizeHref(source.url);
+      if (!safeUrl) return null;
+      return {
+        ...source,
+        safeUrl,
+        host: formatSourceHost(safeUrl),
+        cleanTitle: sanitizeUnicode(source.title),
+        cleanSnippet: sanitizeUnicode(source.snippet),
+        cleanDate: source.publishedDate
+          ? sanitizeUnicode(source.publishedDate)
+          : undefined,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  if (validSources.length === 0) return null;
+
+  return (
+    <section className="web-sources" aria-label={label}>
+      <div className="web-sources-header">
+        <span className="web-sources-badge">
+          <Globe size={12} aria-hidden="true" />
+          <span>{label}</span>
+          <span className="web-sources-count">{validSources.length}</span>
+        </span>
+        <button
+          type="button"
+          className="web-sources-toggle"
+          onClick={() => setExpanded((prev) => !prev)}
+          aria-expanded={expanded}
+        >
+          {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+        </button>
+      </div>
+
+      <div className="web-sources-chips">
+        {validSources.map((source, idx) => (
+          <a
+            key={`${source.safeUrl}-${idx}`}
+            className="web-source-chip"
+            href={source.safeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={`${source.cleanTitle}\n${source.safeUrl}`}
+          >
+            <span className="web-source-chip-domain">
+              <span className="web-source-chip-avatar" aria-hidden="true">
+                {source.host.charAt(0).toUpperCase()}
+              </span>
+              <span className="web-source-chip-host">{source.host}</span>
+              <ExternalLink
+                size={11}
+                className="web-source-chip-arrow"
+                aria-hidden="true"
+              />
+            </span>
+            <span className="web-source-chip-title">{source.cleanTitle}</span>
+          </a>
+        ))}
+      </div>
+
+      {expanded && (
+        <ol className="web-sources-list">
+          {validSources.map((source, idx) => (
+            <li
+              className="web-source-card"
+              key={`${source.safeUrl}-detail-${idx}`}
+            >
+              <a
+                className="web-source-link"
+                href={source.safeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>{source.cleanTitle}</span>
+                <ExternalLink size={12} aria-hidden="true" />
+              </a>
+              <span className="web-source-url">{source.safeUrl}</span>
+              {source.cleanDate && (
+                <span className="web-source-date">
+                  {publishedLabel}: {source.cleanDate}
+                </span>
+              )}
+              <p className="web-source-snippet">{source.cleanSnippet}</p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
 
 function CopyMessageButton({ content }: { content: string }) {
   const { t } = useLanguage();
