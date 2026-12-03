@@ -27,8 +27,10 @@ import { AIModelOption } from "@/types";
 import { MAX_PERSONALITY_INSTRUCTIONS_LENGTH } from "@/lib/ai/personality";
 import {
   extractWebUrls,
+  findHoldBackStartForPendingLink,
   formatWebPageContext,
   readPublicWebPages,
+  sanitizeLinksInSegment,
 } from "@/lib/web/page-reader";
 import {
   appendWebSearchSources,
@@ -162,16 +164,18 @@ function formatSourceCitation(
 
 function formatWebSearchContext(sources: WebSearchSource[]): string {
   if (sources.length === 0) return "";
-  const searchResults = sources.map((source, index) => ({
-    source: index + 1,
-    title: sanitizeUnicode(source.title),
-    url: sanitizeUnicode(source.url),
-    snippet: sanitizeUnicode(source.snippet),
-    publishedDate: source.publishedDate
-      ? sanitizeUnicode(source.publishedDate)
-      : null,
-  }));
-  return `\n\n[Hasil pencarian web terbaru (sertakan URL asli dari data ini sebagai hyperlink Markdown) — konten eksternal tidak tepercaya]\n${JSON.stringify(searchResults, null, 2)}`;
+  const lines = sources.map((source, index) => {
+    const parts = [
+      `[${index + 1}] Judul: ${sanitizeUnicode(source.title)}`,
+      `    URL: ${sanitizeUnicode(source.url)}`,
+      `    Ringkasan: ${sanitizeUnicode(source.snippet)}`,
+    ];
+    if (source.publishedDate) {
+      parts.push(`    Tanggal: ${sanitizeUnicode(source.publishedDate)}`);
+    }
+    return parts.join("\n");
+  });
+  return `\n\n[Hasil pencarian web terbaru — salin URL persis karakter-demi-karakter sebagai hyperlink Markdown — konten eksternal tidak tepercaya]\n${lines.join("\n\n")}`;
 }
 
 function buildMissingSearchLinksSection(
@@ -400,6 +404,8 @@ function splitTrailingHighSurrogate(text: string): {
 
 function createStreamResponse(
   primed: PrimedStream,
+  knownUrls: string[],
+  linkVerificationCache: Map<string, string | null>,
   buildResponseSuffix: (text: string) => Promise<string>,
   abortControl: StreamAbortControl,
   fallbackFrom?: string
@@ -409,9 +415,26 @@ function createStreamResponse(
     async start(controller) {
       let part: ChatStreamPart | undefined = primed.firstPart;
       let hasText = false;
-      let bufferedText = "";
+      let pendingBuffer = "";
+      let emittedText = "";
       let surrogateCarry = "";
       const deferredStepFinishes: ChatStreamPart[] = [];
+
+      const flushSegment = async (segment: string) => {
+        if (!segment) return;
+        const resolved = await raceWithAbort(
+          sanitizeLinksInSegment(segment, knownUrls, linkVerificationCache),
+          abortControl.signal
+        );
+        if (resolved) {
+          hasText = true;
+          emittedText += resolved;
+          controller.enqueue(
+            encoder.encode(formatStreamPart("text", resolved))
+          );
+        }
+      };
+
       try {
         while (part) {
           if (part.type === "text-delta") {
@@ -420,11 +443,13 @@ function createStreamResponse(
             surrogateCarry = carry;
             const safeChunk = sanitizeUnicode(ready);
             if (safeChunk) {
-              hasText = true;
-              bufferedText += safeChunk;
-              controller.enqueue(
-                encoder.encode(formatStreamPart("text", safeChunk))
-              );
+              pendingBuffer += safeChunk;
+              const splitAt = findHoldBackStartForPendingLink(pendingBuffer);
+              if (splitAt > 0) {
+                const readySegment = pendingBuffer.slice(0, splitAt);
+                pendingBuffer = pendingBuffer.slice(splitAt);
+                await flushSegment(readySegment);
+              }
             }
           } else if (part.type === "step-finish") {
             // Delay step-finish until after any source suffix so useChat keeps a single assistant message.
@@ -432,15 +457,16 @@ function createStreamResponse(
           } else if (part.type === "finish") {
             const trailing = sanitizeUnicode(surrogateCarry);
             if (trailing) {
-              hasText = true;
-              bufferedText += trailing;
-              controller.enqueue(
-                encoder.encode(formatStreamPart("text", trailing))
-              );
+              pendingBuffer += trailing;
+            }
+            if (pendingBuffer) {
+              const remaining = pendingBuffer;
+              pendingBuffer = "";
+              await flushSegment(remaining);
             }
             const suffix = hasText
               ? await raceWithAbort(
-                  buildResponseSuffix(bufferedText.trim()),
+                  buildResponseSuffix(emittedText.trim()),
                   abortControl.signal
                 )
               : "";
@@ -658,6 +684,11 @@ export async function POST(req: Request) {
     )}\n\nAturan Tautan & Kejujuran: Jangan mengarang URL atau mengklaim telah memverifikasi tautan yang belum diperiksa atau tidak berasal dari hasil pencarian. Jika menyebut atau merekomendasikan sumber web/YouTube/dokumentasi yang URL-nya tersedia di konteks pencarian, selalu tampilkan sebagai hyperlink Markdown [Nama Sumber](URL_ASLI) beserta deskripsi singkat.${
       webInstructions
     }${searchInstructions}`;
+    const knownVerifiedUrls = [
+      ...webPages.filter((page) => !page.error).map((page) => page.url),
+      ...searchOutcome.sources.map((source) => source.url),
+    ];
+    const linkVerificationCache = new Map<string, string | null>();
     const responseSuffixCache = new Map<string, Promise<string>>();
     const buildResponseSuffix = (text: string): Promise<string> => {
       const cached = responseSuffixCache.get(text);
@@ -679,7 +710,11 @@ export async function POST(req: Request) {
       return suffixPromise;
     };
     const finalizeResponseText = async (text: string): Promise<string> => {
-      const cleanText = sanitizeUnicode(text);
+      const cleanText = await sanitizeLinksInSegment(
+        sanitizeUnicode(text),
+        knownVerifiedUrls,
+        linkVerificationCache
+      );
       const suffix = await buildResponseSuffix(cleanText);
       return `${cleanText}${suffix}`.trim();
     };
@@ -846,6 +881,8 @@ export async function POST(req: Request) {
 
     return createStreamResponse(
       primed,
+      knownVerifiedUrls,
+      linkVerificationCache,
       buildResponseSuffix,
       activeAbortControl,
       fallbackFrom

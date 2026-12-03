@@ -690,6 +690,115 @@ function formatMarkdownHref(label: string, href: string): string {
   return needsAngleBrackets ? `[${safeLabel}](<${href}>)` : `[${safeLabel}](${href})`;
 }
 
+export function findHoldBackStartForPendingLink(buffer: string): number {
+  const maxInspect = 320;
+  const tailStart = Math.max(0, buffer.length - maxInspect);
+  const tail = buffer.slice(tailStart);
+
+  // Hold back an in-progress Markdown link `[label](...)` or `[label](`
+  const lastOpenBracket = tail.lastIndexOf("[");
+  if (lastOpenBracket >= 0) {
+    const afterBracket = tail.slice(lastOpenBracket);
+    const hasLinkOpener = /\]\([^)\n]*$/.test(afterBracket);
+    const mightBeLinkLabel = !afterBracket.includes("]") && !afterBracket.includes("\n") && afterBracket.length < 160;
+    if (hasLinkOpener || mightBeLinkLabel) {
+      return tailStart + lastOpenBracket;
+    }
+  }
+
+  // Hold back an in-progress bare URL `https://...`
+  const bareUrlMatch = /https?:\/\/[^\s<>)\]]*$/i.exec(tail);
+  if (bareUrlMatch) {
+    return tailStart + bareUrlMatch.index;
+  }
+
+  // Hold back partial `http` / `https:` prefix at the very end
+  const partialProto = /h(?:t(?:t(?:p(?:s?(?::(?:\/(?:\/)?)?)?)?)?)?)?$/i.exec(tail);
+  if (partialProto && partialProto[0].length >= 4) {
+    return tailStart + partialProto.index;
+  }
+
+  return buffer.length;
+}
+
+export async function sanitizeLinksInSegment(
+  segment: string,
+  knownUrls: string[],
+  verificationCache: Map<string, string | null>
+): Promise<string> {
+  if (!/https?:\/\//i.test(segment)) {
+    return segment;
+  }
+
+  const knownMap = new Map<string, string>();
+  for (const raw of knownUrls) {
+    const key = normalizeUrlKey(raw);
+    if (key) knownMap.set(key, raw);
+    try {
+      const parsed = new URL(raw);
+      knownMap.set(parsed.href, raw);
+    } catch {}
+  }
+
+  const resolveUrl = async (rawCandidate: string): Promise<string | null> => {
+    const cleaned = sanitizeUnicode(rawCandidate).trim().replace(/^<|>$/g, "");
+    let parsed: URL;
+    try {
+      parsed = new URL(cleaned);
+    } catch {
+      return null;
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+
+    const exact = knownMap.get(parsed.href) || knownMap.get(normalizeUrlKey(parsed.href) || "");
+    if (exact) return exact;
+
+    // Repair duplicated host in path, e.g. https://example.com/example.com/path -> https://example.com/path
+    const hostPrefix = `/${parsed.hostname.toLowerCase()}/`;
+    if (parsed.pathname.toLowerCase().startsWith(hostPrefix)) {
+      const repaired = new URL(parsed.href);
+      repaired.pathname = parsed.pathname.slice(parsed.hostname.length + 1) || "/";
+      const repairedMatch =
+        knownMap.get(repaired.href) ||
+        knownMap.get(normalizeUrlKey(repaired.href) || "");
+      if (repairedMatch) return repairedMatch;
+    }
+
+    if (verificationCache.has(parsed.href)) {
+      return verificationCache.get(parsed.href) ?? null;
+    }
+
+    const inspected = await verifyAndInspectSearchUrl(parsed.href);
+    const resolved = inspected ? inspected.url : null;
+    verificationCache.set(parsed.href, resolved);
+    return resolved;
+  };
+
+  const markdownLinkPattern =
+    /\[([^\]]+)\]\(\s*<?(https?:\/\/[^)\s>]+)>?(?:\s+["'][^)]*["'])?\s*\)/gi;
+
+  const matches = Array.from(segment.matchAll(markdownLinkPattern));
+  if (matches.length === 0) {
+    return segment;
+  }
+
+  let output = "";
+  let cursor = 0;
+  for (const match of matches) {
+    const start = match.index ?? 0;
+    output += segment.slice(cursor, start);
+    const label = match[1];
+    const rawUrl = match[2];
+    const verifiedUrl = await resolveUrl(rawUrl);
+    output += verifiedUrl ? formatMarkdownHref(label, verifiedUrl) : label;
+    cursor = start + match[0].length;
+  }
+  output += segment.slice(cursor);
+  return output;
+}
+
 export function linkifyVerifiedUrls(
   text: string,
   verifiedUrls: Array<{ url: string; href: string }>
