@@ -1,6 +1,4 @@
 import { NextResponse } from "next/server";
-import { getAIModelCatalog } from "@/lib/ai/models";
-import { loadAISettings } from "@/lib/ai/settings";
 import {
   fetchConversationById,
   fetchConversationModelPreference,
@@ -44,23 +42,17 @@ export async function PUT(request: Request, { params }: RouteParams) {
 
   try {
     const body = await request.json();
-    const modelId = typeof body.modelId === "string" ? body.modelId : null;
-    if (!modelId) {
+    const rawModelId = typeof body.modelId === "string" ? body.modelId.trim() : "";
+    if (
+      !rawModelId ||
+      rawModelId.length > 256 ||
+      /[\u0000-\u001f\u007f]/.test(rawModelId)
+    ) {
       return NextResponse.json({ error: "ID model tidak valid." }, { status: 400 });
     }
 
-    const settings = await loadAISettings();
-    const catalog = await getAIModelCatalog(settings);
-    const model = catalog.models.find((candidate) => candidate.id === modelId);
-    if (!model) {
-      return NextResponse.json(
-        { error: "Model tidak aktif atau provider belum terhubung." },
-        { status: 400 }
-      );
-    }
-
     const preference: ChatModelPreference = {
-      modelId: model.id,
+      modelId: rawModelId,
       usedTokens: null,
       contextLimit: null,
       usageModelId: null,

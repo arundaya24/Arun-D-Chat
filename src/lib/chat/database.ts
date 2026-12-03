@@ -1,5 +1,10 @@
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase";
 import { localChatsStore } from "@/lib/chat/store";
+import {
+  appendImageAttachments,
+  extractImageAttachments,
+  stripImageAttachments,
+} from "@/lib/chat/attachments";
 import { sanitizeUnicode } from "@/lib/utils";
 import { ChatMessage, ChatModelPreference, ChatSession } from "@/types";
 
@@ -289,10 +294,19 @@ export async function replaceConversationUserMessage(
   if (
     !target ||
     target.role !== "user" ||
-    target.content.trim() !== expectedContent.trim()
+    (target.content.trim() !== expectedContent.trim() &&
+      stripImageAttachments(target.content).trim() !==
+        stripImageAttachments(expectedContent).trim())
   ) {
     return null;
   }
+
+  const existingAttachments = extractImageAttachments(target.content).attachments;
+  const cleanUpdatedText = stripImageAttachments(content).trim();
+  const nextStoredContent =
+    existingAttachments.length > 0
+      ? appendImageAttachments(cleanUpdatedText, existingAttachments)
+      : cleanUpdatedText;
 
   const laterIds = messages
     .slice(messageIndex + 1)
@@ -302,7 +316,7 @@ export async function replaceConversationUserMessage(
   if (supabase) {
     const { error: updateError } = await supabase
       .from("messages")
-      .update({ content })
+      .update({ content: nextStoredContent })
       .eq("id", target.id);
 
     if (updateError) {
@@ -331,13 +345,13 @@ export async function replaceConversationUserMessage(
   const localMessage = localChatsStore.replaceMessageAndTruncate(
     conversationId,
     messageIndex,
-    content
+    nextStoredContent
   );
   if (!localMessage && !supabase) {
     return null;
   }
 
-  return { ...target, content };
+  return { ...target, content: nextStoredContent };
 }
 
 export async function persistChatAssistantMessage(

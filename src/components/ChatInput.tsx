@@ -8,10 +8,19 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ImagePlus,
+  Loader2,
+  Paperclip,
   Search,
   Sparkles,
   Square,
+  X,
 } from "lucide-react";
+import {
+  ChatImageAttachment,
+  formatFileSize,
+  MAX_IMAGES_PER_MESSAGE,
+} from "@/lib/chat/attachments";
 import {
   AIModelOption,
   AIProvider,
@@ -34,6 +43,12 @@ interface ChatInputProps {
   onModelChange: (modelId: string) => void;
   contextUsage: ContextUsage | null;
   modelNotice: string | null;
+  attachments: ChatImageAttachment[];
+  onAddImageFiles: (files: FileList | File[]) => void;
+  onRemoveAttachment: (id: string) => void;
+  isProcessingImages?: boolean;
+  attachmentError?: string | null;
+  onDismissAttachmentError?: () => void;
 }
 
 const providerNames: Record<AIProvider, string> = {
@@ -58,16 +73,25 @@ export function ChatInput({
   onModelChange,
   contextUsage,
   modelNotice,
+  attachments,
+  onAddImageFiles,
+  onRemoveAttachment,
+  isProcessingImages = false,
+  attachmentError,
+  onDismissAttachmentError,
 }: ChatInputProps) {
   const { t } = useLanguage();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const selectorRef = useRef<HTMLDivElement>(null);
+  const dragDepthRef = useRef(0);
+  const [isDragOver, setIsDragOver] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [selectedProvider, setSelectedProvider] = useState<AIProvider | null>(
     null
   );
   const [modelSearch, setModelSearch] = useState("");
-  const hasContent = Boolean(input.trim());
+  const hasContent = Boolean(input.trim()) || attachments.length > 0;
   const selectedModel = models.find((model) => model.id === selectedModelId);
   const providerModels = useMemo(
     () =>
@@ -134,11 +158,55 @@ export function ChatInput({
     if (e.key === "Enter" && !e.shiftKey) {
       if (e.nativeEvent.isComposing) return;
       e.preventDefault();
-      if (hasContent && !isLoading) {
+      if (hasContent && !isLoading && !isProcessingImages) {
         const form = textareaRef.current?.form;
         if (form) form.requestSubmit();
       }
     }
+  };
+
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.files;
+    if (items && items.length > 0) {
+      const imageFiles = Array.from(items).filter((file) =>
+        file.type.startsWith("image/")
+      );
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        onAddImageFiles(imageFiles);
+      }
+    }
+  };
+
+  const handleDragEnter = (e: React.DragEvent<HTMLFormElement>) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDragOver(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLFormElement>) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (!isDragOver) setIsDragOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLFormElement>) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragOver(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLFormElement>) => {
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDragOver(false);
+    onAddImageFiles(e.dataTransfer.files);
   };
 
   const renderModelOption = (model: AIModelOption) => {
@@ -195,13 +263,100 @@ export function ChatInput({
       )}
       <form
         onSubmit={handleSubmit}
-        className="chat-composer pointer-events-auto relative flex flex-col w-full rounded-2xl md:rounded-3xl border border-black/10 dark:border-white/10 backdrop-blur-md shadow-2xl transition-[border-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-within:border-black/25 dark:focus-within:border-white/25 focus-within:shadow-md"
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={`chat-composer pointer-events-auto relative flex flex-col w-full rounded-2xl md:rounded-3xl border border-black/10 dark:border-white/10 backdrop-blur-md shadow-2xl transition-[border-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-within:border-black/25 dark:focus-within:border-white/25 focus-within:shadow-md${isDragOver ? " is-drag-over" : ""}`}
       >
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+          multiple
+          className="hidden"
+          onChange={(event) => {
+            if (event.target.files && event.target.files.length > 0) {
+              onAddImageFiles(event.target.files);
+              event.target.value = "";
+            }
+          }}
+        />
+
+        {isDragOver && (
+          <div className="composer-drop-overlay" aria-hidden="true">
+            <ImagePlus size={18} />
+            <span>{t("dropImagesHere")}</span>
+          </div>
+        )}
+
+        {(attachments.length > 0 || isProcessingImages || attachmentError) && (
+          <div className="composer-attachments-area">
+            {attachmentError && (
+              <div className="composer-attachment-error" role="alert">
+                <span>{attachmentError}</span>
+                {onDismissAttachmentError && (
+                  <button
+                    type="button"
+                    onClick={onDismissAttachmentError}
+                    className="composer-attachment-error-close"
+                    aria-label={t("close")}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {isProcessingImages && (
+              <div className="composer-attachment-loading" role="status">
+                <Loader2 size={14} className="animate-spin" />
+                <span>{t("processingImages")}</span>
+              </div>
+            )}
+
+            {attachments.length > 0 && (
+              <div
+                className="composer-attachment-strip"
+                aria-label={t("imagePreview")}
+              >
+                {attachments.map((attachment) => (
+                  <div key={attachment.id} className="composer-attachment-card">
+                    <img
+                      src={attachment.dataUrl}
+                      alt={attachment.name}
+                      className="composer-attachment-thumb"
+                    />
+                    <div className="composer-attachment-meta">
+                      <span className="composer-attachment-name">
+                        {attachment.name}
+                      </span>
+                      <span className="composer-attachment-size">
+                        {formatFileSize(attachment.size)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveAttachment(attachment.id)}
+                      className="composer-attachment-remove active:scale-95"
+                      title={t("removeImage")}
+                      aria-label={`${t("removeImage")}: ${attachment.name}`}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         <textarea
           ref={textareaRef}
           value={input}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           placeholder={t("messagePlaceholder")}
           rows={1}
           className="w-full min-h-[44px] max-h-[200px] resize-none border-0 bg-transparent px-4 pt-3.5 pb-2 text-sm md:text-base font-sans not-italic text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-0 leading-relaxed"
@@ -209,6 +364,20 @@ export function ChatInput({
 
         <div className="composer-model-controls">
           <div className="composer-model-tools">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={
+                isLoading ||
+                isProcessingImages ||
+                attachments.length >= MAX_IMAGES_PER_MESSAGE
+              }
+              className="composer-attach-button active:scale-95"
+              title={t("attachImage")}
+              aria-label={t("attachImage")}
+            >
+              <Paperclip size={15} aria-hidden="true" />
+            </button>
             <div className="model-selector" ref={selectorRef}>
               <button
                 type="button"
@@ -380,9 +549,9 @@ export function ChatInput({
             ) : (
               <button
                 type="submit"
-                disabled={!hasContent}
+                disabled={!hasContent || isProcessingImages}
                 className={`w-8 h-8 rounded-full flex items-center justify-center transition-all duration-200 ${
-                  hasContent
+                  hasContent && !isProcessingImages
                   ? "chat-submit-active active:scale-95 shadow-sm cursor-pointer"
                     : "bg-neutral-200 text-neutral-600 dark:bg-zinc-800 dark:text-zinc-300 cursor-not-allowed"
                 }`}

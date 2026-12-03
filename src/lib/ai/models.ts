@@ -52,10 +52,94 @@ declare global {
   var __ai_provider_model_cache:
     | Map<string, { expiresAt: number; models: AIModelOption[] }>
     | undefined;
+  var __ai_provider_stale_cache: Map<string, AIModelOption[]> | undefined;
   var __openrouter_model_directory:
     | { expiresAt: number; entries: OpenRouterEntry[] }
     | undefined;
 }
+
+const FALLBACK_MODELS_BY_PROVIDER: Record<AIProvider, AIModelOption[]> = {
+  google: [
+    {
+      id: "gemini-2.5-flash",
+      displayName: "Gemini 2.5 Flash",
+      provider: "google",
+      contextLimit: 1048576,
+      outputLimit: 65536,
+      capabilities: ["text", "streaming", "vision"],
+      availability: "active",
+      tier: "free",
+    },
+    {
+      id: "gemini-2.5-flash-lite",
+      displayName: "Gemini 2.5 Flash-Lite",
+      provider: "google",
+      contextLimit: 1048576,
+      outputLimit: 65536,
+      capabilities: ["text", "streaming", "vision"],
+      availability: "active",
+      tier: "free",
+    },
+  ],
+  openai: [
+    {
+      id: "gpt-4o-mini",
+      displayName: "GPT-4o mini",
+      provider: "openai",
+      contextLimit: 128000,
+      outputLimit: 16384,
+      capabilities: ["text", "streaming", "vision"],
+      availability: "active",
+      tier: "paid",
+    },
+    {
+      id: "gpt-4o",
+      displayName: "GPT-4o",
+      provider: "openai",
+      contextLimit: 128000,
+      outputLimit: 16384,
+      capabilities: ["text", "streaming", "vision"],
+      availability: "active",
+      tier: "paid",
+    },
+  ],
+  anthropic: [
+    {
+      id: "claude-3-5-sonnet-latest",
+      displayName: "Claude 3.5 Sonnet",
+      provider: "anthropic",
+      contextLimit: 200000,
+      outputLimit: 8192,
+      capabilities: ["text", "streaming", "vision"],
+      availability: "active",
+      tier: "paid",
+    },
+  ],
+  groq: [
+    {
+      id: "llama-3.3-70b-versatile",
+      displayName: "Llama 3.3 70B Versatile",
+      provider: "groq",
+      contextLimit: 131072,
+      outputLimit: 32768,
+      capabilities: ["text", "streaming"],
+      availability: "active",
+      tier: "free",
+    },
+  ],
+  openrouter: [
+    {
+      id: "google/gemini-2.0-flash-exp:free",
+      displayName: "Google: Gemini 2.0 Flash Experimental (free)",
+      provider: "openrouter",
+      contextLimit: 1048576,
+      outputLimit: 8192,
+      capabilities: ["text", "streaming", "vision"],
+      availability: "active",
+      tier: "free",
+    },
+  ],
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -195,6 +279,9 @@ async function getGoogleModels(apiKey: string): Promise<AIModelOption[]> {
     .map((entry) => {
       const id = asString(entry.baseModelId) || asString(entry.name).replace(/^models\//, "");
       const capabilities = ["text", "streaming"];
+      if (/^gemini-/i.test(id)) {
+        capabilities.push("vision");
+      }
       if (arrayFrom(entry.supportedGenerationMethods).includes("embedContent")) {
         capabilities.push("embeddings");
       }
@@ -230,24 +317,35 @@ async function getOpenAIModels(
     .filter((entry): entry is Record<string, unknown> => isRecord(entry))
     .map((entry) => {
       const id = asString(entry.id);
+      if (
+        !/^(?:gpt-|o1|o3|o4|chatgpt-)/i.test(id) ||
+        /(?:realtime|audio|transcrib|tts|whisper|dall-e|embedding|moderation|sora|search|instruct|babbage|davinci)/i.test(
+          id
+        )
+      ) {
+        return null;
+      }
       const model = metadata.get(id);
       if (
-        !model ||
-        !model.architecture.input_modalities.includes("text") ||
-        !model.architecture.output_modalities.includes("text")
+        model &&
+        (!model.architecture.input_modalities.includes("text") ||
+          !model.architecture.output_modalities.includes("text"))
       ) {
         return null;
       }
       const capabilities = ["text", "streaming"];
-      if (model.architecture.input_modalities.includes("image")) {
+      if (
+        model?.architecture.input_modalities.includes("image") ||
+        /(?:gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|o1|o3|o4|chatgpt-4o)/i.test(id)
+      ) {
         capabilities.push("vision");
       }
       return createOption(
         id,
-        model.name.replace(/^OpenAI:\s*/i, ""),
+        model ? model.name.replace(/^OpenAI:\s*/i, "") : id,
         "openai",
-        model.context_length,
-        model.top_provider?.max_completion_tokens || 0,
+        model?.context_length || 128000,
+        model?.top_provider?.max_completion_tokens || 16384,
         "paid",
         capabilities
       );
@@ -304,14 +402,20 @@ async function getGroqModels(apiKey: string): Promise<AIModelOption[]> {
       const id = asString(entry.id);
       const outputLimit =
         asNumber(entry.max_completion_tokens) ||
-        asNumber(entry.max_output_tokens);
+        asNumber(entry.max_output_tokens) ||
+        8192;
+      const capabilities = ["text", "streaming"];
+      if (/(?:vision|llama-4)/i.test(id)) {
+        capabilities.push("vision");
+      }
       return createOption(
         id,
         id,
         "groq",
-        asNumber(entry.context_window),
+        asNumber(entry.context_window) || 8192,
         outputLimit,
-        "free"
+        "free",
+        capabilities
       );
     })
     .filter((entry): entry is AIModelOption => entry !== null);
@@ -351,7 +455,7 @@ async function getOpenRouterModels(): Promise<AIModelOption[]> {
       const bFree = b.tier === "free" ? 0 : 1;
       return aFree - bFree || a.displayName.localeCompare(b.displayName);
     })
-    .slice(0, 100);
+    .slice(0, 250);
 }
 
 async function getProviderModels(
@@ -360,7 +464,12 @@ async function getProviderModels(
 ): Promise<AIModelOption[]> {
   if (provider === "google") return getGoogleModels(apiKey);
   if (provider === "openai") {
-    const directory = await fetchOpenRouterDirectory();
+    let directory: OpenRouterEntry[] = [];
+    try {
+      directory = await fetchOpenRouterDirectory();
+    } catch {
+      directory = globalThis.__openrouter_model_directory?.entries || [];
+    }
     return getOpenAIModels(apiKey, directory);
   }
   if (provider === "anthropic") return getAnthropicModels(apiKey);
@@ -374,18 +483,21 @@ export async function getAIModelCatalog(
   if (!globalThis.__ai_provider_model_cache) {
     globalThis.__ai_provider_model_cache = new Map();
   }
+  if (!globalThis.__ai_provider_stale_cache) {
+    globalThis.__ai_provider_stale_cache = new Map();
+  }
 
   const availableProviders = AI_MODEL_PROVIDERS.filter(
     (provider) => getProviderKey(settings, provider)
   );
   const outcomes = await Promise.all(
     availableProviders.map(async (provider) => {
+      const apiKey = getProviderKey(settings, provider);
+      if (!apiKey) return { provider, models: [] as AIModelOption[] };
+      const keyDigest = createHash("sha256")
+        .update(`${provider}\0${apiKey}`)
+        .digest("hex");
       try {
-        const apiKey = getProviderKey(settings, provider);
-        if (!apiKey) return { provider, models: [] as AIModelOption[] };
-        const keyDigest = createHash("sha256")
-          .update(`${provider}\0${apiKey}`)
-          .digest("hex");
         const cached = globalThis.__ai_provider_model_cache?.get(keyDigest);
         const models =
           cached && cached.expiresAt > Date.now()
@@ -395,12 +507,17 @@ export async function getAIModelCatalog(
           expiresAt: Date.now() + MODEL_CACHE_TTL_MS,
           models,
         });
+        if (models.length > 0) {
+          globalThis.__ai_provider_stale_cache?.set(keyDigest, models);
+        }
         return { provider, models };
       } catch {
+        const stale =
+          globalThis.__ai_provider_stale_cache?.get(keyDigest) ||
+          FALLBACK_MODELS_BY_PROVIDER[provider];
         return {
           provider,
-          models: [] as AIModelOption[],
-          error: "Daftar model tidak dapat dimuat. Periksa koneksi dan API key.",
+          models: stale,
         };
       }
     })
@@ -438,6 +555,77 @@ export async function testProviderConnection(
     throw new Error("Koneksi berhasil, tetapi tidak ada model chat yang aktif.");
   }
   return models.length;
+}
+
+export function isVisionCapableModel(model: AIModelOption): boolean {
+  if (model.capabilities.includes("vision")) return true;
+  if (model.provider === "google" && /^gemini-/i.test(model.id)) return true;
+  if (
+    model.provider === "openai" &&
+    /(?:gpt-4o|gpt-4\.1|gpt-4\.5|gpt-4-turbo|o1|o3|o4|chatgpt-4o)/i.test(
+      model.id
+    )
+  ) {
+    return true;
+  }
+  if (model.provider === "anthropic" && /^claude-(?:3|4)/i.test(model.id)) {
+    return true;
+  }
+  if (
+    model.provider === "openrouter" &&
+    /(?:gemini|gpt-4o|gpt-4\.1|claude-3|claude-4|vision|vl)/i.test(model.id)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function resolveFallbackModelOption(
+  modelId: string | null | undefined,
+  settings: StoredAISettings
+): AIModelOption | null {
+  if (!modelId || typeof modelId !== "string") return null;
+  const trimmed = modelId.trim();
+  if (!trimmed || trimmed.length > 256 || /[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return null;
+  }
+
+  let inferredProvider: AIProvider | null = null;
+  if (trimmed.includes("/")) {
+    inferredProvider = "openrouter";
+  } else if (/^(?:gemini|gemma)-/i.test(trimmed)) {
+    inferredProvider = "google";
+  } else if (/^claude-/i.test(trimmed)) {
+    inferredProvider = "anthropic";
+  } else if (/^(?:gpt-|o1|o3|o4|chatgpt-)/i.test(trimmed)) {
+    inferredProvider = "openai";
+  } else if (/^(?:llama|mixtral|qwen|deepseek|gemma2|allam|moonshotai)/i.test(trimmed)) {
+    inferredProvider = "groq";
+  }
+
+  if (!inferredProvider || !getProviderKey(settings, inferredProvider)) {
+    return null;
+  }
+
+  const candidate: AIModelOption = {
+    id: trimmed,
+    displayName: trimmed,
+    provider: inferredProvider,
+    contextLimit: inferredProvider === "google" ? 1048576 : 128000,
+    outputLimit: 8192,
+    capabilities: ["text", "streaming"],
+    availability: "active",
+    tier:
+      inferredProvider === "groq" ||
+      GOOGLE_FREE_TIER_MODELS.has(trimmed.toLowerCase()) ||
+      /:free$/i.test(trimmed)
+        ? "free"
+        : "paid",
+  };
+  if (isVisionCapableModel(candidate)) {
+    candidate.capabilities.push("vision");
+  }
+  return candidate;
 }
 
 export function getDefaultModelOption(
