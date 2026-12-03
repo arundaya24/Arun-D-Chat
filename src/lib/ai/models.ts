@@ -490,7 +490,11 @@ export async function getAIModelCatalog(
   const availableProviders = AI_MODEL_PROVIDERS.filter(
     (provider) => getProviderKey(settings, provider)
   );
-  const outcomes = await Promise.all(
+  const outcomes: Array<{
+    provider: AIProvider;
+    models: AIModelOption[];
+    error?: string;
+  }> = await Promise.all(
     availableProviders.map(async (provider) => {
       const apiKey = getProviderKey(settings, provider);
       if (!apiKey) return { provider, models: [] as AIModelOption[] };
@@ -526,7 +530,7 @@ export async function getAIModelCatalog(
   const models = outcomes.flatMap((outcome) => outcome.models);
   const errors: ModelListResult["errors"] = {};
   for (const outcome of outcomes) {
-    if ("error" in outcome) errors[outcome.provider] = outcome.error;
+    if (outcome.error) errors[outcome.provider] = outcome.error;
   }
   return {
     models: models.sort(
