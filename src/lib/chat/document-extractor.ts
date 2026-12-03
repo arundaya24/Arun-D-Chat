@@ -1,8 +1,8 @@
-import { createRequire } from "node:module";
 import { generateText } from "ai";
 import * as cheerio from "cheerio";
 import JSZip from "jszip";
 import mammoth from "mammoth";
+import pdfParse from "pdf-parse";
 import readXlsxFile from "read-excel-file/node";
 import { createChatModel } from "@/lib/ai/provider";
 import { getAIModelCatalog, isVisionCapableModel } from "@/lib/ai/models";
@@ -693,19 +693,6 @@ async function extractPdfSections(bytes: Uint8Array): Promise<{
   extractionMethod: DocumentExtractionMethod;
   warning?: string;
 }> {
-  const nodeRequire = createRequire(`${process.cwd()}/package.json`);
-  const pdfParse = nodeRequire("pdf-parse/lib/pdf-parse.js") as (
-    dataBuffer: Buffer,
-    options?: {
-      pagerender?: (pageData: {
-        pageIndex?: number;
-        getTextContent: (opts?: Record<string, boolean>) => Promise<{
-          items: Array<{ str?: string; transform?: number[] }>;
-        }>;
-      }) => Promise<string>;
-    }
-  ) => Promise<{ numpages: number; text: string }>;
-
   const pageSections: DocumentSectionInput[] = [];
   const result = await pdfParse(Buffer.from(bytes), {
     pagerender: async (pageData) => {
