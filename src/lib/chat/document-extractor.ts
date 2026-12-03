@@ -840,6 +840,10 @@ export async function extractDocumentAttachment(params: {
     }
   } catch (error) {
     if (error instanceof DocumentExtractionError) throw error;
+    console.warn(
+      `Document extraction error (${format}):`,
+      error instanceof Error ? error.message : String(error)
+    );
     throw new DocumentExtractionError(
       `Gagal mengekstrak isi dokumen "${cleanName}". File mungkin rusak atau terproteksi password.`,
       422
