@@ -10,7 +10,12 @@ import {
   extractDocumentAttachments,
 } from "@/lib/chat/documents";
 import { sanitizeUnicode } from "@/lib/utils";
-import { ChatMessage, ChatModelPreference, ChatSession } from "@/types";
+import {
+  ChatMessage,
+  ChatModelPreference,
+  ChatSearchResult,
+  ChatSession,
+} from "@/types";
 
 export async function fetchUserConversations(
   userId: string = "user_default_01"
@@ -280,6 +285,111 @@ export async function fetchConversationMessages(
   }
 
   return localChatsStore.getMessages(conversationId);
+}
+
+export async function searchUserConversations(
+  userId: string,
+  rawQuery: string
+): Promise<ChatSearchResult[]> {
+  const localChats = localChatsStore.getConversations(userId);
+  const remoteChats = await fetchUserConversations(userId);
+  const chatsById = new Map(localChats.map((chat) => [chat.id, chat]));
+  for (const chat of remoteChats) {
+    chatsById.set(chat.id, chat);
+  }
+
+  const chats = Array.from(chatsById.values()).sort(
+    (a, b) =>
+      new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+  );
+  const query = rawQuery.trim();
+  if (!query) {
+    return chats.slice(0, 8).map((chat) => ({ chat, snippet: null }));
+  }
+
+  const normalizedQuery = query.toLocaleLowerCase();
+  const matchingMessages = new Map<string, string>();
+  const recordMatchingMessage = (
+    conversationId: string | null,
+    chatId: string | null,
+    content: string
+  ) => {
+    const id = conversationId || chatId;
+    if (!id || matchingMessages.has(id)) return;
+    const text = stripAllMessageAttachments(content).replace(/\s+/g, " ").trim();
+    if (text.toLocaleLowerCase().includes(normalizedQuery)) {
+      matchingMessages.set(id, text);
+    }
+  };
+
+  const supabase = isSupabaseConfigured() ? getSupabaseAdmin() : null;
+  const chatIds = chats.map((chat) => chat.id);
+  if (supabase && chatIds.length > 0) {
+    const escapedQuery = query.replace(/[\\%_]/g, "\\$&");
+    const pattern = `%${escapedQuery}%`;
+    const idChunks: string[][] = [];
+    for (let i = 0; i < chatIds.length; i += 100) {
+      idChunks.push(chatIds.slice(i, i + 100));
+    }
+
+    const messageQueries = idChunks.flatMap((ids) => [
+      supabase
+        .from("messages")
+        .select("conversation_id, chat_id, content")
+        .in("conversation_id", ids)
+        .ilike("content", pattern)
+        .order("created_at", { ascending: false })
+        .limit(500),
+      supabase
+        .from("messages")
+        .select("conversation_id, chat_id, content")
+        .in("chat_id", ids)
+        .ilike("content", pattern)
+        .order("created_at", { ascending: false })
+        .limit(500),
+    ]);
+
+    const messageResponses = await Promise.all(messageQueries);
+    for (const response of messageResponses) {
+      if (response.error) throw response.error;
+      for (const message of response.data || []) {
+        recordMatchingMessage(
+          message.conversation_id,
+          message.chat_id,
+          message.content
+        );
+      }
+    }
+  }
+
+  for (const chat of chats) {
+    for (const message of localChatsStore.getMessages(chat.id)) {
+      recordMatchingMessage(
+        message.conversation_id,
+        message.chat_id || null,
+        message.content
+      );
+    }
+  }
+
+  return chats
+    .map((chat) => {
+      if (chat.title.toLocaleLowerCase().includes(normalizedQuery)) {
+        return { chat, snippet: null };
+      }
+      const content = matchingMessages.get(chat.id);
+      if (!content) return null;
+
+      const matchIndex = content.toLocaleLowerCase().indexOf(normalizedQuery);
+      const start = Math.max(0, matchIndex - 48);
+      const end = Math.min(content.length, matchIndex + query.length + 72);
+      const snippet = `${start > 0 ? "…" : ""}${content.slice(start, end)}${
+        end < content.length ? "…" : ""
+      }`;
+      return { chat, snippet };
+    })
+    .filter((result): result is ChatSearchResult => result !== null)
+    .slice(0, 50);
 }
 
 export async function persistChatMessagesPair(

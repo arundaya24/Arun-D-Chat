@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Trash2,
+  X,
 } from "lucide-react";
 import { ChatSession } from "@/types";
 import { useLanguage } from "./LanguageProvider";
@@ -20,6 +21,7 @@ interface SidebarProps {
   onSelectChat: (chatId: string) => void;
   onNewChat: () => void;
   onDeleteChat: (chatId: string) => void;
+  onOpenChatSearch: () => void;
   onOpenMemoryModal: () => void;
   isOpen: boolean;
   onToggleSidebar: () => void;
@@ -39,6 +41,7 @@ export function Sidebar({
   onSelectChat,
   onNewChat,
   onDeleteChat,
+  onOpenChatSearch,
   onOpenMemoryModal,
   isOpen,
   onToggleSidebar,
@@ -48,9 +51,7 @@ export function Sidebar({
 }: SidebarProps) {
   const { t } = useLanguage();
   const [filterQuery, setFilterQuery] = useState("");
-  const [focusSearchAfterOpen, setFocusSearchAfterOpen] = useState(false);
   const [showRecentAfterOpen, setShowRecentAfterOpen] = useState(false);
-  const searchInputRef = React.useRef<HTMLInputElement>(null);
   const historyListRef = React.useRef<HTMLDivElement>(null);
   const touchStartRef = React.useRef<{ x: number; y: number } | null>(null);
 
@@ -65,16 +66,12 @@ export function Sidebar({
 
   useEffect(() => {
     if (!isOpen) return;
-    if (focusSearchAfterOpen) {
-      searchInputRef.current?.focus();
-      setFocusSearchAfterOpen(false);
-    }
     if (showRecentAfterOpen) {
       historyListRef.current?.scrollTo({ top: 0 });
       historyListRef.current?.focus();
       setShowRecentAfterOpen(false);
     }
-  }, [focusSearchAfterOpen, isOpen, showRecentAfterOpen]);
+  }, [isOpen, showRecentAfterOpen]);
 
   const filteredChats = useMemo(() => {
     if (!filterQuery.trim()) return chats;
@@ -218,17 +215,27 @@ export function Sidebar({
             </span>
           </div>
 
-          <label className="history-search">
+          <div className="history-search">
             <Search size={14} aria-hidden="true" />
             <input
-              ref={searchInputRef}
               type="search"
               value={filterQuery}
               onChange={(event) => setFilterQuery(event.target.value)}
               placeholder={t("searchConversations")}
               aria-label={t("searchConversations")}
             />
-          </label>
+            {filterQuery && (
+              <button
+                type="button"
+                className="history-search-clear"
+                onClick={() => setFilterQuery("")}
+                aria-label={t("clearSearch")}
+                title={t("clearSearch")}
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            )}
+          </div>
 
           {groupedChats.length === 0 ? (
             <div className="history-empty">
@@ -322,10 +329,7 @@ export function Sidebar({
             <button
               type="button"
               className="sidebar-closed-button"
-              onClick={() => {
-                setFocusSearchAfterOpen(true);
-                onToggleSidebar();
-              }}
+              onClick={onOpenChatSearch}
               aria-label={t("searchConversations")}
               title={t("searchConversations")}
             >

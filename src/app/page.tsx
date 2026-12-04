@@ -8,6 +8,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { ChatArea } from "@/components/ChatArea";
 import { ChatInput } from "@/components/ChatInput";
 import { AISettingsModal } from "@/components/AISettingsModal";
+import { ChatSearchModal } from "@/components/ChatSearchModal";
 import { MemoryManagerModal } from "@/components/MemoryManagerModal";
 import { DisplayNameModal } from "@/components/DisplayNameModal";
 import { LanguageProvider, useLanguage } from "@/components/LanguageProvider";
@@ -84,6 +85,7 @@ function ChatWorkspace() {
   );
   const [isClearingHistory, setIsClearingHistory] = useState(false);
   const [isMemoryModalOpen, setIsMemoryModalOpen] = useState(false);
+  const [isChatSearchOpen, setIsChatSearchOpen] = useState(false);
   const [isDisplayNameModalOpen, setIsDisplayNameModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isAISettingsOpen, setIsAISettingsOpen] = useState(false);
@@ -1202,6 +1204,7 @@ function ChatWorkspace() {
         onSelectChat={handleSelectChat}
         onNewChat={handleNewChat}
         onDeleteChat={handleDeleteChat}
+        onOpenChatSearch={() => setIsChatSearchOpen(true)}
         onOpenMemoryModal={() => setIsMemoryModalOpen(true)}
         isOpen={isSidebarOpen}
         onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
@@ -1514,6 +1517,11 @@ function ChatWorkspace() {
         }}
         userId="user_default_01"
         onMemoriesReset={loadMemoryCount}
+      />
+      <ChatSearchModal
+        isOpen={isChatSearchOpen}
+        onClose={() => setIsChatSearchOpen(false)}
+        onSelectChat={handleSelectChat}
       />
       <DisplayNameModal
         isOpen={isDisplayNameModalOpen}
