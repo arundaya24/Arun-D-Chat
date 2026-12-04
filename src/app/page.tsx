@@ -79,8 +79,9 @@ function ChatWorkspace() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(272);
   const isResizingRef = useRef(false);
-  const [sidebarWidth, setSidebarWidth] = useState(272);
-  const isResizingRef = useRef(false);
+  const sidebarResizeStartRef = useRef<{ x: number; width: number } | null>(
+    null
+  );
   const [isClearingHistory, setIsClearingHistory] = useState(false);
   const [isMemoryModalOpen, setIsMemoryModalOpen] = useState(false);
   const [isDisplayNameModalOpen, setIsDisplayNameModalOpen] = useState(false);
@@ -135,6 +136,36 @@ function ChatWorkspace() {
   useEffect(() => {
     selectedModelIdRef.current = selectedModelId;
   }, [selectedModelId]);
+
+  const handleSidebarResizeStart = (event: React.PointerEvent) => {
+    event.preventDefault();
+    isResizingRef.current = true;
+    sidebarResizeStartRef.current = {
+      x: event.clientX,
+      width: sidebarWidth,
+    };
+  };
+
+  useEffect(() => {
+    const handlePointerMove = (event: PointerEvent) => {
+      const start = sidebarResizeStartRef.current;
+      if (!isResizingRef.current || !start) return;
+      setSidebarWidth(
+        Math.min(480, Math.max(220, start.width + event.clientX - start.x))
+      );
+    };
+    const handlePointerUp = () => {
+      isResizingRef.current = false;
+      sidebarResizeStartRef.current = null;
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isSettingsOpen) return;
@@ -1175,6 +1206,8 @@ function ChatWorkspace() {
         isOpen={isSidebarOpen}
         onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
         memoryCount={memoryCount}
+        sidebarWidth={sidebarWidth}
+        onResizeStart={handleSidebarResizeStart}
       />
 
       <main className="workspace">
@@ -1184,7 +1217,7 @@ function ChatWorkspace() {
               type="button"
               onClick={() => setIsSidebarOpen(true)}
               className="mobile-menu active:scale-95"
-              aria-label={t("openHistory")}
+              aria-label={t("openSidebar")}
             >
               <Menu size={17} />
             </button>
