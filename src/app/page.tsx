@@ -79,6 +79,8 @@ function ChatWorkspace() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(272);
   const isResizingRef = useRef(false);
+  const [sidebarWidth, setSidebarWidth] = useState(272);
+  const isResizingRef = useRef(false);
   const [isClearingHistory, setIsClearingHistory] = useState(false);
   const [isMemoryModalOpen, setIsMemoryModalOpen] = useState(false);
   const [isDisplayNameModalOpen, setIsDisplayNameModalOpen] = useState(false);
