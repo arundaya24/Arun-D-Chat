@@ -945,7 +945,12 @@ function CodeBlock({
               </>
             )}
             {pythonStderr && (
-              <pre className="python-output-text is-error">{pythonStderr}</pre>
+              <>
+                <h3 className="python-output-heading">
+                  {t("pythonDiagnostics")}
+                </h3>
+                <pre className="python-output-text is-warning">{pythonStderr}</pre>
+              </>
             )}
             {pythonNeedsInput && (
               <p className="python-run-status">{t("pythonInputRequired")}</p>

@@ -3256,6 +3256,11 @@ html.light .code-preview-close:hover {
   color: var(--color-danger, #ef6a6a);
 }
 
+.python-output-text.is-warning {
+  border-color: color-mix(in srgb, #d6a84f 45%, var(--color-border));
+  color: var(--color-muted);
+}
+
 .python-output-plot {
   box-sizing: border-box;
   min-width: 0;
