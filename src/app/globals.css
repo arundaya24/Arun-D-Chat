@@ -3162,6 +3162,68 @@ html.light .code-preview-close:hover {
   color: var(--color-muted);
 }
 
+.python-result-header {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.python-result-body {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+
+.python-run-status,
+.python-output-heading {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.python-output-heading {
+  color: var(--color-subtle);
+}
+
+.python-output-text {
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-code-bg);
+  color: var(--color-code-text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.python-output-text.is-error {
+  color: var(--color-danger, #ef6a6a);
+}
+
+.python-output-plot {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: #fff;
+}
+
+.python-output-plot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .code-preview-stage {
   position: relative;
   width: 100%;

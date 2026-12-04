@@ -272,6 +272,10 @@ function isPreviewableLanguage(language: string): boolean {
   );
 }
 
+function isPythonLanguage(language: string): boolean {
+  return ["py", "python"].includes(language.trim().toLowerCase());
+}
+
 function createPreviewDocument(language: string, code: string): string {
   const csp = [
     "default-src 'none'",
@@ -356,6 +360,186 @@ function createPreviewDocument(language: string, code: string): string {
   </body></html>`;
 }
 
+const PYODIDE_BASE_URL =
+  "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/";
+
+const PYTHON_EXECUTION_SCRIPT = `
+import base64
+import contextlib
+import io
+import json
+import traceback
+
+class _LimitedOutput(io.StringIO):
+    def __init__(self):
+        super().__init__()
+        self._written = 0
+
+    def write(self, value):
+        text = str(value)
+        remaining = 50000 - self._written
+        if remaining > 0:
+            kept = text[:remaining]
+            super().write(kept)
+            self._written += len(kept)
+        return len(text)
+
+_stdout = _LimitedOutput()
+_stderr = _LimitedOutput()
+_error = None
+_plots = []
+_plot_module = None
+
+if _capture_plots:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as _plot_module
+
+    def _ignore_interactive_show(*args, **kwargs):
+        return None
+
+    _plot_module.show = _ignore_interactive_show
+
+with contextlib.redirect_stdout(_stdout), contextlib.redirect_stderr(_stderr):
+    try:
+        exec(compile(_user_code, "<chat>", "exec"), {"__name__": "__main__"})
+    except BaseException:
+        _error = traceback.format_exc()
+
+if _plot_module is not None:
+    for _number in _plot_module.get_fignums()[:4]:
+        _figure = _plot_module.figure(_number)
+        _figure.set_size_inches(
+            min(max(_figure.get_figwidth(), 1), 14),
+            min(max(_figure.get_figheight(), 1), 9),
+            forward=False,
+        )
+        _buffer = io.BytesIO()
+        _figure.savefig(_buffer, format="png", dpi=90, bbox_inches="tight")
+        _image = _buffer.getvalue()
+        if len(_image) <= 3000000:
+            _plots.append(base64.b64encode(_image).decode("ascii"))
+        else:
+            _stderr.write("A plot was omitted because it exceeded the size limit.\\n")
+
+json.dumps({
+    "stdout": _stdout.getvalue(),
+    "stderr": _stderr.getvalue(),
+    "error": _error,
+    "plots": _plots,
+})
+`;
+
+const PYTHON_WORKER_SOURCE = `
+import { loadPyodide } from "${PYODIDE_BASE_URL}pyodide.mjs";
+
+let pyodidePromise;
+
+self.onmessage = async ({ data }) => {
+  if (data?.type !== "run" || typeof data.code !== "string") return;
+  const { runId, code } = data;
+
+  try {
+    if (!pyodidePromise) {
+      self.postMessage({ type: "status", status: "loading-runtime", runId });
+      pyodidePromise = loadPyodide({ indexURL: "${PYODIDE_BASE_URL}" });
+    }
+
+    const pyodide = await pyodidePromise;
+    self.postMessage({ type: "status", status: "loading-packages", runId });
+    await pyodide.loadPackagesFromImports(code);
+
+    const capturePlots = /\\b(matplotlib|seaborn|plt)\\b/.test(code);
+    if (capturePlots) await pyodide.loadPackage("matplotlib");
+
+    self.fetch = () => {
+      throw new Error("Network access is disabled while Python code runs.");
+    };
+    self.XMLHttpRequest = undefined;
+    self.WebSocket = undefined;
+    self.EventSource = undefined;
+    self.Worker = undefined;
+    self.SharedWorker = undefined;
+
+    pyodide.globals.set("_user_code", code);
+    pyodide.globals.set("_capture_plots", capturePlots);
+    self.postMessage({ type: "status", status: "running", runId });
+    const result = await pyodide.runPythonAsync(${JSON.stringify(
+      PYTHON_EXECUTION_SCRIPT
+    )});
+    self.postMessage({ type: "complete", runId, ...JSON.parse(result) });
+  } catch (error) {
+    self.postMessage({
+      type: "complete",
+      runId,
+      stdout: "",
+      stderr: "",
+      error: String(error?.message || error),
+      plots: [],
+    });
+  }
+};
+`;
+
+type PythonRunStatus = "loading-runtime" | "loading-packages" | "running";
+
+type PythonRunnerMessage =
+  | {
+      type: "status";
+      runId: number;
+      status: PythonRunStatus;
+    }
+  | {
+      type: "complete";
+      runId: number;
+      stdout: string;
+      stderr: string;
+      error: string | null;
+      plots: string[];
+    };
+
+function parsePythonRunnerMessage(value: unknown): PythonRunnerMessage | null {
+  if (!value || typeof value !== "object") return null;
+  const data = value as Record<string, unknown>;
+  if (typeof data.runId !== "number") return null;
+
+  if (
+    data.type === "status" &&
+    (data.status === "loading-runtime" ||
+      data.status === "loading-packages" ||
+      data.status === "running")
+  ) {
+    return {
+      type: "status",
+      runId: data.runId,
+      status: data.status,
+    };
+  }
+
+  if (
+    data.type === "complete" &&
+    typeof data.stdout === "string" &&
+    typeof data.stderr === "string" &&
+    (typeof data.error === "string" || data.error === null) &&
+    Array.isArray(data.plots) &&
+    data.plots.length <= 4 &&
+    data.plots.every(
+      (plot) => typeof plot === "string" && plot.length <= 4000000
+    )
+  ) {
+    return {
+      type: "complete",
+      runId: data.runId,
+      stdout: data.stdout.slice(0, 50000),
+      stderr: data.stderr.slice(0, 50000),
+      error: data.error?.slice(0, 50000) ?? null,
+      plots: data.plots,
+    };
+  }
+
+  return null;
+}
+
 function CodeBlock({
   language,
   code,
@@ -374,6 +558,18 @@ function CodeBlock({
   const [previewStageWidth, setPreviewStageWidth] = useState(0);
   const previewStageRef = useRef<HTMLDivElement>(null);
   const canPreview = isPreviewableLanguage(language);
+  const isPython = isPythonLanguage(language);
+  const [pythonStatus, setPythonStatus] = useState<
+    PythonRunStatus | "complete" | "idle"
+  >("idle");
+  const [pythonStdout, setPythonStdout] = useState("");
+  const [pythonStderr, setPythonStderr] = useState("");
+  const [pythonError, setPythonError] = useState<string | null>(null);
+  const [pythonPlots, setPythonPlots] = useState<string[]>([]);
+  const pythonWorkerRef = useRef<Worker | null>(null);
+  const pythonWorkerUrlRef = useRef<string | null>(null);
+  const pythonTimeoutRef = useRef<number | null>(null);
+  const pythonRunIdRef = useRef(0);
 
   useEffect(() => {
     const stage = previewStageRef.current;
@@ -385,6 +581,18 @@ function CodeBlock({
     observer.observe(stage);
     return () => observer.disconnect();
   }, [isPreviewOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (pythonTimeoutRef.current !== null) {
+        window.clearTimeout(pythonTimeoutRef.current);
+      }
+      pythonWorkerRef.current?.terminate();
+      if (pythonWorkerUrlRef.current) {
+        URL.revokeObjectURL(pythonWorkerUrlRef.current);
+      }
+    };
+  }, []);
 
   const handleCopy = async () => {
     try {
@@ -400,24 +608,109 @@ function CodeBlock({
     ? Math.min(1, previewStageWidth / previewWidth)
     : 1;
 
+  const stopPythonWorker = () => {
+    if (pythonTimeoutRef.current !== null) {
+      window.clearTimeout(pythonTimeoutRef.current);
+      pythonTimeoutRef.current = null;
+    }
+    pythonWorkerRef.current?.terminate();
+    pythonWorkerRef.current = null;
+    if (pythonWorkerUrlRef.current) {
+      URL.revokeObjectURL(pythonWorkerUrlRef.current);
+      pythonWorkerUrlRef.current = null;
+    }
+  };
+
+  const runPython = () => {
+    stopPythonWorker();
+    const runId = pythonRunIdRef.current + 1;
+    pythonRunIdRef.current = runId;
+    setPythonStatus("loading-runtime");
+    setPythonStdout("");
+    setPythonStderr("");
+    setPythonError(null);
+    setPythonPlots([]);
+    setIsPreviewOpen(true);
+
+    const workerUrl = URL.createObjectURL(
+      new Blob([PYTHON_WORKER_SOURCE], { type: "text/javascript" })
+    );
+    let worker: Worker;
+    try {
+      worker = new Worker(workerUrl, { type: "module" });
+    } catch (error) {
+      URL.revokeObjectURL(workerUrl);
+      setPythonStatus("complete");
+      setPythonError(
+        error instanceof Error ? error.message : "Python worker failed to start."
+      );
+      return;
+    }
+    pythonWorkerRef.current = worker;
+    pythonWorkerUrlRef.current = workerUrl;
+
+    worker.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (pythonWorkerRef.current !== worker) return;
+      const message = parsePythonRunnerMessage(data);
+      if (!message || message.runId !== runId) return;
+
+      if (message.type === "status") {
+        setPythonStatus(message.status);
+        return;
+      }
+
+      setPythonStatus("complete");
+      setPythonStdout(message.stdout);
+      setPythonStderr(message.stderr);
+      setPythonError(message.error);
+      setPythonPlots(message.plots);
+      stopPythonWorker();
+    };
+
+    worker.onerror = (event) => {
+      if (pythonWorkerRef.current !== worker) return;
+      setPythonStatus("complete");
+      setPythonError(event.message || "Python worker failed to start.");
+      stopPythonWorker();
+    };
+
+    pythonTimeoutRef.current = window.setTimeout(() => {
+      if (pythonWorkerRef.current !== worker) return;
+      stopPythonWorker();
+      setPythonStatus("complete");
+      setPythonError(t("pythonTimeout"));
+    }, 90000);
+
+    worker.postMessage({ type: "run", runId, code });
+  };
+
+  const closePreview = () => {
+    setIsPreviewOpen(false);
+    stopPythonWorker();
+  };
+
   return (
     <div className="code-block">
       <div className="code-block-header">
         <span className="code-language">{language || t("plainText")}</span>
         <div className="code-block-actions">
-          {canPreview && (
+          {(canPreview || isPython) && (
             <button
               type="button"
-              onClick={() => {
-                setPreviewRun((run) => run + 1);
-                setIsPreviewOpen(true);
-              }}
+              onClick={
+                isPython
+                  ? runPython
+                  : () => {
+                      setPreviewRun((run) => run + 1);
+                      setIsPreviewOpen(true);
+                    }
+              }
               className="run-code-button active:scale-95"
-              title={t("runPreview")}
+              title={isPython ? t("runCode") : t("runPreview")}
               aria-expanded={isPreviewOpen}
             >
               <Play size={13} aria-hidden="true" />
-              <span>{t("runPreview")}</span>
+              <span>{isPython ? t("runCode") : t("runPreview")}</span>
             </button>
           )}
           <button
@@ -495,7 +788,7 @@ function CodeBlock({
               <button
                 type="button"
                 className="code-preview-close"
-                onClick={() => setIsPreviewOpen(false)}
+                onClick={closePreview}
                 aria-label={t("closePreview")}
                 title={t("closePreview")}
               >
@@ -555,6 +848,61 @@ function CodeBlock({
                 transformOrigin: "top left",
               }}
             />
+          </div>
+        </section>
+      )}
+      {isPreviewOpen && isPython && (
+        <section className="code-preview python-result" aria-label={t("pythonOutput")}>
+          <div className="python-result-header">
+            <span className="code-preview-note">{t("pythonRuntimeNotice")}</span>
+            <button
+              type="button"
+              className="code-preview-close"
+              onClick={closePreview}
+              aria-label={t("closePreview")}
+              title={t("closePreview")}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="python-result-body" aria-live="polite">
+            {pythonStatus !== "complete" && pythonStatus !== "idle" && (
+              <p className="python-run-status">
+                {pythonStatus === "loading-runtime"
+                  ? t("pythonLoadingRuntime")
+                  : pythonStatus === "loading-packages"
+                    ? t("pythonLoadingPackages")
+                    : t("pythonRunning")}
+              </p>
+            )}
+            {pythonStdout && (
+              <>
+                <h3 className="python-output-heading">{t("pythonOutput")}</h3>
+                <pre className="python-output-text">{pythonStdout}</pre>
+              </>
+            )}
+            {pythonStderr && (
+              <pre className="python-output-text is-error">{pythonStderr}</pre>
+            )}
+            {pythonError && (
+              <pre className="python-output-text is-error">{pythonError}</pre>
+            )}
+            {pythonPlots.map((plot, index) => (
+              <figure className="python-output-plot" key={`${index}-${plot.length}`}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`data:image/png;base64,${plot}`}
+                  alt={`${t("pythonPlot")} ${index + 1}`}
+                />
+              </figure>
+            ))}
+            {pythonStatus === "complete" &&
+              !pythonStdout &&
+              !pythonStderr &&
+              !pythonError &&
+              pythonPlots.length === 0 && (
+                <p className="python-run-status">{t("pythonNoOutput")}</p>
+              )}
           </div>
         </section>
       )}
