@@ -3,7 +3,9 @@
 import React, { useState, useMemo, useEffect } from "react";
 import {
   Brain,
+  Clock3,
   MessageSquare,
+  PanelLeftOpen,
   Plus,
   Search,
   Trash2,
@@ -46,6 +48,11 @@ export function Sidebar({
 }: SidebarProps) {
   const { t } = useLanguage();
   const [filterQuery, setFilterQuery] = useState("");
+  const [focusSearchAfterOpen, setFocusSearchAfterOpen] = useState(false);
+  const [showRecentAfterOpen, setShowRecentAfterOpen] = useState(false);
+  const searchInputRef = React.useRef<HTMLInputElement>(null);
+  const historyListRef = React.useRef<HTMLDivElement>(null);
+  const touchStartRef = React.useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -55,6 +62,19 @@ export function Sidebar({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onToggleSidebar]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (focusSearchAfterOpen) {
+      searchInputRef.current?.focus();
+      setFocusSearchAfterOpen(false);
+    }
+    if (showRecentAfterOpen) {
+      historyListRef.current?.scrollTo({ top: 0 });
+      historyListRef.current?.focus();
+      setShowRecentAfterOpen(false);
+    }
+  }, [focusSearchAfterOpen, isOpen, showRecentAfterOpen]);
 
   const filteredChats = useMemo(() => {
     if (!filterQuery.trim()) return chats;
@@ -114,6 +134,22 @@ export function Sidebar({
       <aside
         className={`sidebar${isOpen ? " is-open" : " is-closed"}`}
         style={{ "--sidebar-width": `${sidebarWidth}px` } as React.CSSProperties}
+        onTouchStart={(event) => {
+          const touch = event.changedTouches[0];
+          touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+        }}
+        onTouchEnd={(event) => {
+          const start = touchStartRef.current;
+          const touch = event.changedTouches[0];
+          touchStartRef.current = null;
+          if (
+            start &&
+            start.x - touch.clientX > 80 &&
+            Math.abs(start.y - touch.clientY) < 60
+          ) {
+            onToggleSidebar();
+          }
+        }}
       >
         <div
           className="sidebar-resizer"
@@ -184,6 +220,7 @@ export function Sidebar({
           <label className="history-search">
             <Search size={14} aria-hidden="true" />
             <input
+              ref={searchInputRef}
               type="search"
               value={filterQuery}
               onChange={(event) => setFilterQuery(event.target.value)}
@@ -199,7 +236,12 @@ export function Sidebar({
                 : t("historyEmpty")}
             </div>
           ) : (
-            <div className="history-list">
+            <div
+              ref={historyListRef}
+              className="history-list"
+              tabIndex={-1}
+              aria-label={t("recentChats")}
+            >
               {groupedChats.map((group) => (
                 <div key={group.title} className="history-group">
                   <div className="history-group-title">{group.title}</div>
@@ -254,6 +296,56 @@ export function Sidebar({
           </button>
         </div>
       </aside>
+
+      {!isOpen && (
+        <div className="sidebar-closed-controls">
+          <button
+            type="button"
+            className="sidebar-closed-button"
+            onClick={onToggleSidebar}
+            aria-label={t("openSidebar")}
+            title={t("openSidebar")}
+          >
+            <PanelLeftOpen size={18} aria-hidden="true" />
+          </button>
+          <div className="sidebar-closed-shortcuts">
+            <button
+              type="button"
+              className="sidebar-closed-button"
+              onClick={onNewChat}
+              aria-label={t("newChat")}
+              title={t("newChat")}
+            >
+              <Plus size={18} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="sidebar-closed-button"
+              onClick={() => {
+                setFocusSearchAfterOpen(true);
+                onToggleSidebar();
+              }}
+              aria-label={t("searchConversations")}
+              title={t("searchConversations")}
+            >
+              <Search size={17} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="sidebar-closed-button"
+              onClick={() => {
+                setFilterQuery("");
+                setShowRecentAfterOpen(true);
+                onToggleSidebar();
+              }}
+              aria-label={t("recentChats")}
+              title={t("recentChats")}
+            >
+              <Clock3 size={17} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 }
