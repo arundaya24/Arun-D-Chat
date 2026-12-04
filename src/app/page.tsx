@@ -216,8 +216,11 @@ function ChatWorkspace() {
     selectedModelIdRef.current = selectedModelId;
   }, [selectedModelId]);
 
-  const handleSidebarResizeStart = (event: React.PointerEvent) => {
+  const handleSidebarResizeStart = (
+    event: React.PointerEvent<HTMLDivElement>
+  ) => {
     event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
     isResizingRef.current = true;
     sidebarResizeStartRef.current = {
       x: event.clientX,
@@ -245,16 +248,18 @@ function ChatWorkspace() {
       }
       setSidebarWidth(Math.min(480, Math.max(220, nextWidth)));
     };
-    const handlePointerUp = () => {
+    const handlePointerEnd = () => {
       isResizingRef.current = false;
       sidebarResizeStartRef.current = null;
     };
 
     window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointerup", handlePointerEnd);
+    window.addEventListener("pointercancel", handlePointerEnd);
     return () => {
       window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointerup", handlePointerEnd);
+      window.removeEventListener("pointercancel", handlePointerEnd);
     };
   }, []);
 

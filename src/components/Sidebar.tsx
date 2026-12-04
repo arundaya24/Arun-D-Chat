@@ -27,7 +27,7 @@ interface SidebarProps {
   onToggleSidebar: () => void;
   memoryCount: number;
   sidebarWidth: number;
-  onResizeStart: (e: React.PointerEvent) => void;
+  onResizeStart: (e: React.PointerEvent<HTMLDivElement>) => void;
 }
 
 interface ChatGroup {
