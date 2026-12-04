@@ -55,6 +55,81 @@ const ArtisanalCanvas = dynamic(
   { ssr: false }
 );
 const PERSONALITY_STORAGE_KEY = "arun_ai_personality";
+const CHAT_REQUEST_IDLE_TIMEOUT_MS = 45_000;
+
+const fetchChatWithIdleTimeout: typeof fetch = async (input, init) => {
+  const controller = new AbortController();
+  const sourceSignal = init?.signal;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+
+  const cleanup = () => {
+    if (timeout) clearTimeout(timeout);
+    sourceSignal?.removeEventListener("abort", abortFromSource);
+  };
+  const abortFromSource = () => controller.abort(sourceSignal?.reason);
+  const resetTimeout = () => {
+    if (timeout) clearTimeout(timeout);
+    timeout = setTimeout(() => {
+      const error = new Error("AI response timed out.");
+      error.name = "TimeoutError";
+      controller.abort(error);
+    }, CHAT_REQUEST_IDLE_TIMEOUT_MS);
+  };
+
+  if (sourceSignal?.aborted) {
+    abortFromSource();
+  } else {
+    sourceSignal?.addEventListener("abort", abortFromSource, { once: true });
+  }
+  resetTimeout();
+
+  try {
+    const response = await fetch(input, {
+      ...init,
+      signal: controller.signal,
+    });
+    resetTimeout();
+    if (!response.body) {
+      cleanup();
+      return response;
+    }
+
+    const reader = response.body.getReader();
+    const body = new ReadableStream<Uint8Array>({
+      async pull(streamController) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            cleanup();
+            streamController.close();
+            return;
+          }
+          resetTimeout();
+          streamController.enqueue(value);
+        } catch (error) {
+          cleanup();
+          if (streamController.desiredSize !== null) {
+            streamController.error(error);
+          }
+        }
+      },
+      cancel(reason) {
+        cleanup();
+        controller.abort(reason);
+        return reader.cancel(reason);
+      },
+    });
+
+    return new Response(body, {
+      headers: response.headers,
+      status: response.status,
+      statusText: response.statusText,
+    });
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+};
 
 export default function ChatPage() {
   return (
@@ -406,6 +481,7 @@ function ChatWorkspace() {
     setInput,
   } = useChat({
     api: "/api/chat",
+    fetch: fetchChatWithIdleTimeout,
     keepLastMessageOnError: true,
     experimental_throttle: 45,
     body: {
@@ -473,7 +549,10 @@ function ChatWorkspace() {
     onError: (err) => {
       setIsSearchingWeb(false);
       console.warn("Kesalahan streaming AI:", err);
-      let msg = err.message || t("chatCommunicationError");
+      let msg =
+        err.name === "TimeoutError"
+          ? t("chatRequestTimeout")
+          : err.message || t("chatCommunicationError");
       try {
         if (
           typeof err.message === "string" &&

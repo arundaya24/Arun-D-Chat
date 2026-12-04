@@ -174,6 +174,8 @@ const translations = {
       "Arun-D'Chat dapat melakukan kesalahan. Harap verifikasi data penting secara independen.",
     chatCommunicationError:
       "Terjadi kesalahan saat berkomunikasi dengan AI.",
+    chatRequestTimeout:
+      "Respons AI terhenti terlalu lama. Permintaan dihentikan—silakan coba lagi.",
     memoryIndexed: "Memori Terindeks",
     memoryBackendPgvector: "pgvector RAG",
     memoryBackendLocal: "Memori Lokal",
@@ -408,6 +410,8 @@ const translations = {
     disclaimer:
       "Arun-D'Chat can make mistakes. Please independently verify important information.",
     chatCommunicationError: "An error occurred while communicating with AI.",
+    chatRequestTimeout:
+      "The AI response stalled for too long. The request was stopped—please try again.",
     memoryIndexed: "Indexed memory",
     memoryBackendPgvector: "pgvector RAG",
     memoryBackendLocal: "Local memory",
