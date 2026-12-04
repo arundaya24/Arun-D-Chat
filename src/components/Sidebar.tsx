@@ -5,11 +5,11 @@ import {
   Brain,
   Clock3,
   MessageSquare,
+  PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Search,
   Trash2,
-  X,
 } from "lucide-react";
 import { ChatSession } from "@/types";
 import { useLanguage } from "./LanguageProvider";
@@ -190,9 +190,10 @@ export function Sidebar({
               type="button"
               onClick={onToggleSidebar}
               className="sidebar-close active:scale-95"
-              aria-label={t("closeNavigation")}
+              aria-label={t("closeSidebar")}
+              title={t("closeSidebar")}
             >
-              <X size={16} />
+              <PanelLeftClose size={18} />
             </button>
           </div>
 
