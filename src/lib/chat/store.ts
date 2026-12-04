@@ -207,9 +207,9 @@ export const localChatsStore = {
         !deletedIds.has(message.conversation_id) &&
         !deletedIds.has(message.chat_id || "")
     );
-    for (const id of deletedIds) {
+    deletedIds.forEach((id) => {
       delete globalThis.__local_model_preferences?.[id];
-    }
+    });
 
     persistStorage();
     return deletedIds.size;
