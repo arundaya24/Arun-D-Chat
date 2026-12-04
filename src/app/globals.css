@@ -3210,6 +3210,10 @@ html.light .code-preview-close:hover {
   outline-offset: 1px;
 }
 
+.python-input-submit {
+  justify-self: start;
+}
+
 .python-run-status,
 .python-output-heading {
   margin: 0;

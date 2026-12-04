@@ -904,10 +904,30 @@ function CodeBlock({
               <textarea
                 value={pythonStdin}
                 onChange={(event) => setPythonStdin(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    pythonNeedsInput
+                  ) {
+                    event.preventDefault();
+                    runPython();
+                  }
+                }}
                 rows={3}
                 spellCheck={false}
               />
             </label>
+            {pythonNeedsInput && (
+              <button
+                type="button"
+                className="run-code-button python-input-submit"
+                onClick={runPython}
+              >
+                <Play size={13} aria-hidden="true" />
+                <span>{t("pythonSubmitInput")}</span>
+              </button>
+            )}
             {pythonStatus !== "complete" && pythonStatus !== "idle" && (
               <p className="python-run-status">
                 {pythonStatus === "loading-runtime"
