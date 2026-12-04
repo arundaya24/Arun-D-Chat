@@ -4,7 +4,7 @@ import React, { useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Play, X } from "lucide-react";
 import { useLanguage } from "./LanguageProvider";
 import { sanitizeUnicode } from "@/lib/utils";
 
@@ -258,6 +258,89 @@ function getTextContent(node: React.ReactNode): string {
   return "";
 }
 
+function isPreviewableLanguage(language: string): boolean {
+  return ["html", "htm", "css", "js", "javascript"].includes(
+    language.trim().toLowerCase()
+  );
+}
+
+function createPreviewDocument(language: string, code: string): string {
+  const csp = [
+    "default-src 'none'",
+    "script-src 'unsafe-inline'",
+    "style-src 'unsafe-inline'",
+    "img-src data: blob:",
+    "font-src data:",
+    "media-src data: blob:",
+    "connect-src 'none'",
+    "frame-src 'none'",
+    "worker-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "navigate-to 'none'",
+  ].join("; ");
+  const securityHead = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">`;
+  const normalizedLanguage = language.trim().toLowerCase();
+
+  if (normalizedLanguage === "html" || normalizedLanguage === "htm") {
+    const headTag = /<head(?:\s[^>]*)?>/i;
+    if (headTag.test(code)) {
+      return code.replace(headTag, (head) => `${head}${securityHead}`);
+    }
+
+    const htmlTag = /<html(?:\s[^>]*)?>/i;
+    if (htmlTag.test(code)) {
+      return code.replace(htmlTag, (html) => `${html}<head>${securityHead}</head>`);
+    }
+
+    return `<!doctype html><html><head>${securityHead}</head><body>${code}</body></html>`;
+  }
+
+  if (normalizedLanguage === "css") {
+    return `<!doctype html><html><head>${securityHead}<style>${code}</style></head><body>
+      <main class="preview-sample">
+        <h1>CSS preview</h1>
+        <p>Example content for your styles.</p>
+        <button type="button">Example button</button>
+      </main>
+    </body></html>`;
+  }
+
+  const consoleBootstrap = `(() => {
+    const output = document.getElementById("preview-console");
+    const toText = (value) => {
+      if (typeof value === "string") return value;
+      try {
+        return JSON.stringify(value) ?? String(value);
+      } catch {
+        return String(value);
+      }
+    };
+    ["log", "info", "warn", "error"].forEach((level) => {
+      const original = console[level].bind(console);
+      console[level] = (...values) => {
+        if (output.textContent.length < 10000) {
+          output.textContent += values.map(toText).join(" ") + "\\n";
+        }
+        original(...values);
+      };
+    });
+    window.addEventListener("error", (event) => {
+      if (output.textContent.length < 10000) {
+        output.textContent += "Error: " + event.message + "\\n";
+      }
+    });
+  })();`;
+
+  return `<!doctype html><html><head>${securityHead}<style>
+    body { margin: 0; padding: 12px; font: 13px ui-monospace, monospace; }
+    #preview-console { white-space: pre-wrap; overflow-wrap: anywhere; }
+  </style></head><body><main id="preview-root"></main><pre id="preview-console"></pre>
+    <script>${consoleBootstrap}</script><script>${code}</script>
+  </body></html>`;
+}
+
 function CodeBlock({
   language,
   code,
@@ -269,6 +352,9 @@ function CodeBlock({
 }) {
   const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [previewRun, setPreviewRun] = useState(0);
+  const canPreview = isPreviewableLanguage(language);
 
   const handleCopy = async () => {
     try {
@@ -284,28 +370,69 @@ function CodeBlock({
     <div className="code-block">
       <div className="code-block-header">
         <span className="code-language">{language || t("plainText")}</span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="copy-code-button active:scale-95"
-          title={copied ? t("copiedCode") : t("copyCode")}
-        >
-          {copied ? (
-            <>
-              <Check size={14} />
-              <span>{t("copiedCode")}</span>
-            </>
-          ) : (
-            <>
-              <Copy size={14} />
-              <span>{t("copy")}</span>
-            </>
+        <div className="code-block-actions">
+          {canPreview && (
+            <button
+              type="button"
+              onClick={() => {
+                setPreviewRun((run) => run + 1);
+                setIsPreviewOpen(true);
+              }}
+              className="run-code-button active:scale-95"
+              title={t("runPreview")}
+              aria-expanded={isPreviewOpen}
+            >
+              <Play size={13} aria-hidden="true" />
+              <span>{t("runPreview")}</span>
+            </button>
           )}
-        </button>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="copy-code-button active:scale-95"
+            title={copied ? t("copiedCode") : t("copyCode")}
+          >
+            {copied ? (
+              <>
+                <Check size={14} />
+                <span>{t("copiedCode")}</span>
+              </>
+            ) : (
+              <>
+                <Copy size={14} />
+                <span>{t("copy")}</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
       <pre>
         <code className="hljs">{highlightedCode}</code>
       </pre>
+      {isPreviewOpen && canPreview && (
+        <section className="code-preview" aria-label={t("codePreview")}>
+          <div className="code-preview-header">
+            <span className="code-preview-note">{t("previewSandboxNotice")}</span>
+            <button
+              type="button"
+              className="code-preview-close"
+              onClick={() => setIsPreviewOpen(false)}
+              aria-label={t("closePreview")}
+              title={t("closePreview")}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+          <iframe
+            key={previewRun}
+            className="code-preview-frame"
+            title={t("codePreview")}
+            sandbox="allow-scripts"
+            referrerPolicy="no-referrer"
+            srcDoc={createPreviewDocument(language, code)}
+          />
+        </section>
+      )}
     </div>
   );
 }
