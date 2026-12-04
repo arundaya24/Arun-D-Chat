@@ -239,6 +239,10 @@ const translations = {
     pythonLoadingPackages: "Memuat library Python...",
     pythonRunning: "Menjalankan kode Python...",
     pythonTimeout: "Waktu eksekusi Python habis (90 detik).",
+    pythonInputHint:
+      "Input program (satu nilai per baris; setiap input() membaca baris berikutnya)",
+    pythonInputRequired:
+      "Program meminta input tambahan. Isi baris input di atas, lalu jalankan lagi.",
     pythonNoOutput: "Kode selesai tanpa menghasilkan teks atau grafik.",
     pythonOutput: "Output",
     pythonPlot: "Grafik",
@@ -499,6 +503,10 @@ const translations = {
     pythonLoadingPackages: "Loading Python packages...",
     pythonRunning: "Running Python code...",
     pythonTimeout: "Python execution timed out (90 seconds).",
+    pythonInputHint:
+      "Program input (one value per line; each input() reads the next line)",
+    pythonInputRequired:
+      "The program needs more input. Add values above, then run it again.",
     pythonNoOutput: "Code finished without text or plots.",
     pythonOutput: "Output",
     pythonPlot: "Plot",

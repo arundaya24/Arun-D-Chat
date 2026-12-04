@@ -3082,6 +3082,11 @@ html.light .code-preview-close:hover {
   background: #fff;
 }
 
+.python-result {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+
 .code-preview-header {
   display: flex;
   flex-direction: column;
@@ -3179,6 +3184,32 @@ html.light .code-preview-close:hover {
   padding: 12px;
 }
 
+.python-input-field {
+  display: grid;
+  gap: 6px;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.python-input-field textarea {
+  width: 100%;
+  min-height: 66px;
+  resize: vertical;
+  padding: 9px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-code-bg);
+  color: var(--color-code-text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.python-input-field textarea:focus {
+  outline: 1px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
 .python-run-status,
 .python-output-heading {
   margin: 0;
@@ -3187,7 +3218,9 @@ html.light .code-preview-close:hover {
 }
 
 .python-output-heading {
-  color: var(--color-subtle);
+  color: var(--color-ink);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .python-output-text {

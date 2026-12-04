@@ -365,6 +365,7 @@ const PYODIDE_BASE_URL =
 
 const PYTHON_EXECUTION_SCRIPT = `
 import base64
+import builtins
 import contextlib
 import io
 import json
@@ -387,8 +388,26 @@ class _LimitedOutput(io.StringIO):
 _stdout = _LimitedOutput()
 _stderr = _LimitedOutput()
 _error = None
+_needs_input = False
 _plots = []
 _plot_module = None
+_input_lines = _stdin_data.splitlines()
+_input_index = 0
+
+def _chat_input(prompt=""):
+    global _input_index
+    if prompt:
+        _stdout.write(str(prompt))
+    if _input_index >= len(_input_lines):
+        raise EOFError(
+            "No input values remain. Enter one value per line in Program input and run again."
+        )
+    value = _input_lines[_input_index]
+    _input_index += 1
+    _stdout.write(value + "\\n")
+    return value
+
+builtins.input = _chat_input
 
 if _capture_plots:
     import matplotlib
@@ -403,6 +422,9 @@ if _capture_plots:
 with contextlib.redirect_stdout(_stdout), contextlib.redirect_stderr(_stderr):
     try:
         exec(compile(_user_code, "<chat>", "exec"), {"__name__": "__main__"})
+    except EOFError as error:
+        _error = str(error)
+        _needs_input = True
     except BaseException:
         _error = traceback.format_exc()
 
@@ -426,6 +448,7 @@ json.dumps({
     "stdout": _stdout.getvalue(),
     "stderr": _stderr.getvalue(),
     "error": _error,
+    "needsInput": _needs_input,
     "plots": _plots,
 })
 `;
@@ -438,6 +461,7 @@ let pyodidePromise;
 self.onmessage = async ({ data }) => {
   if (data?.type !== "run" || typeof data.code !== "string") return;
   const { runId, code } = data;
+  const stdin = typeof data.stdin === "string" ? data.stdin : "";
 
   try {
     if (!pyodidePromise) {
@@ -463,6 +487,7 @@ self.onmessage = async ({ data }) => {
 
     pyodide.globals.set("_user_code", code);
     pyodide.globals.set("_capture_plots", capturePlots);
+    pyodide.globals.set("_stdin_data", stdin);
     self.postMessage({ type: "status", status: "running", runId });
     const result = await pyodide.runPythonAsync(${JSON.stringify(
       PYTHON_EXECUTION_SCRIPT
@@ -475,6 +500,7 @@ self.onmessage = async ({ data }) => {
       stdout: "",
       stderr: "",
       error: String(error?.message || error),
+      needsInput: false,
       plots: [],
     });
   }
@@ -495,6 +521,7 @@ type PythonRunnerMessage =
       stdout: string;
       stderr: string;
       error: string | null;
+      needsInput: boolean;
       plots: string[];
     };
 
@@ -521,6 +548,7 @@ function parsePythonRunnerMessage(value: unknown): PythonRunnerMessage | null {
     typeof data.stdout === "string" &&
     typeof data.stderr === "string" &&
     (typeof data.error === "string" || data.error === null) &&
+    typeof data.needsInput === "boolean" &&
     Array.isArray(data.plots) &&
     data.plots.length <= 4 &&
     data.plots.every(
@@ -533,6 +561,7 @@ function parsePythonRunnerMessage(value: unknown): PythonRunnerMessage | null {
       stdout: data.stdout.slice(0, 50000),
       stderr: data.stderr.slice(0, 50000),
       error: data.error?.slice(0, 50000) ?? null,
+      needsInput: data.needsInput,
       plots: data.plots,
     };
   }
@@ -565,7 +594,9 @@ function CodeBlock({
   const [pythonStdout, setPythonStdout] = useState("");
   const [pythonStderr, setPythonStderr] = useState("");
   const [pythonError, setPythonError] = useState<string | null>(null);
+  const [pythonNeedsInput, setPythonNeedsInput] = useState(false);
   const [pythonPlots, setPythonPlots] = useState<string[]>([]);
+  const [pythonStdin, setPythonStdin] = useState("");
   const pythonWorkerRef = useRef<Worker | null>(null);
   const pythonWorkerUrlRef = useRef<string | null>(null);
   const pythonTimeoutRef = useRef<number | null>(null);
@@ -629,6 +660,7 @@ function CodeBlock({
     setPythonStdout("");
     setPythonStderr("");
     setPythonError(null);
+    setPythonNeedsInput(false);
     setPythonPlots([]);
     setIsPreviewOpen(true);
 
@@ -662,7 +694,8 @@ function CodeBlock({
       setPythonStatus("complete");
       setPythonStdout(message.stdout);
       setPythonStderr(message.stderr);
-      setPythonError(message.error);
+      setPythonNeedsInput(message.needsInput);
+      setPythonError(message.needsInput ? null : message.error);
       setPythonPlots(message.plots);
       stopPythonWorker();
     };
@@ -681,7 +714,7 @@ function CodeBlock({
       setPythonError(t("pythonTimeout"));
     }, 90000);
 
-    worker.postMessage({ type: "run", runId, code });
+    worker.postMessage({ type: "run", runId, code, stdin: pythonStdin });
   };
 
   const closePreview = () => {
@@ -866,6 +899,15 @@ function CodeBlock({
             </button>
           </div>
           <div className="python-result-body" aria-live="polite">
+            <label className="python-input-field">
+              <span>{t("pythonInputHint")}</span>
+              <textarea
+                value={pythonStdin}
+                onChange={(event) => setPythonStdin(event.target.value)}
+                rows={3}
+                spellCheck={false}
+              />
+            </label>
             {pythonStatus !== "complete" && pythonStatus !== "idle" && (
               <p className="python-run-status">
                 {pythonStatus === "loading-runtime"
@@ -884,6 +926,9 @@ function CodeBlock({
             {pythonStderr && (
               <pre className="python-output-text is-error">{pythonStderr}</pre>
             )}
+            {pythonNeedsInput && (
+              <p className="python-run-status">{t("pythonInputRequired")}</p>
+            )}
             {pythonError && (
               <pre className="python-output-text is-error">{pythonError}</pre>
             )}
@@ -899,6 +944,7 @@ function CodeBlock({
             {pythonStatus === "complete" &&
               !pythonStdout &&
               !pythonStderr &&
+              !pythonNeedsInput &&
               !pythonError &&
               pythonPlots.length === 0 && (
                 <p className="python-run-status">{t("pythonNoOutput")}</p>
