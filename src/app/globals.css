@@ -3084,18 +3084,74 @@ html.light .code-preview-close:hover {
 
 .code-preview-header {
   display: flex;
-  min-height: 34px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 3px 8px 3px 12px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px 7px 12px;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }
 
+.code-preview-toolbar,
+.code-preview-presets {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.code-preview-toolbar {
+  justify-content: space-between;
+}
+
+.code-preview-preset {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  font-size: 10px;
+  transition:
+    background-color var(--duration-ui) var(--ease-ui),
+    border-color var(--duration-ui) var(--ease-ui),
+    color var(--duration-ui) var(--ease-ui);
+}
+
+.code-preview-preset:hover,
+.code-preview-preset.is-active {
+  border-color: var(--color-border);
+  background: var(--color-surface-hover);
+  color: var(--color-ink);
+}
+
+.code-preview-sliders {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.code-preview-slider {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  color: var(--color-muted);
+  font-size: 9px;
+}
+
+.code-preview-slider input {
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--color-accent);
+  cursor: ew-resize;
+}
+
 .code-preview-note {
   color: var(--color-muted);
-  font-size: 10px;
+  font-size: 9px;
 }
 
 .code-preview-close {
@@ -3106,15 +3162,32 @@ html.light .code-preview-close:hover {
   color: var(--color-muted);
 }
 
-.code-preview-frame {
-  display: block;
+.code-preview-stage {
+  position: relative;
   width: 100%;
-  height: 320px;
-  min-height: 180px;
-  max-height: 70vh;
-  resize: vertical;
+  overflow: hidden;
+  background: #fff;
+  transition: height 120ms var(--ease-ui);
+}
+
+.code-preview-frame {
+  position: absolute;
+  top: 0;
+  display: block;
   border: 0;
   background: #fff;
+}
+
+@media (max-width: 560px) {
+  .code-preview-preset {
+    gap: 3px;
+    padding: 3px 5px;
+    font-size: 9px;
+  }
+
+  .code-preview-sliders {
+    gap: 8px;
+  }
 }
 
 .typing-indicator {

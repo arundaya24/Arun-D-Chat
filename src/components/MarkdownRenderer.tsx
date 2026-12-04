@@ -1,10 +1,18 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import { Check, Copy, Play, X } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Monitor,
+  Play,
+  Smartphone,
+  Tablet,
+  X,
+} from "lucide-react";
 import { useLanguage } from "./LanguageProvider";
 import { sanitizeUnicode } from "@/lib/utils";
 
@@ -280,7 +288,14 @@ function createPreviewDocument(language: string, code: string): string {
     "form-action 'none'",
     "navigate-to 'none'",
   ].join("; ");
-  const securityHead = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}">`;
+  const securityHead = `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>
+    html { scrollbar-width: none !important; }
+    html::-webkit-scrollbar, body::-webkit-scrollbar {
+      display: none !important;
+      width: 0 !important;
+      height: 0 !important;
+    }
+  </style>`;
   const normalizedLanguage = language.trim().toLowerCase();
 
   if (normalizedLanguage === "html" || normalizedLanguage === "htm") {
@@ -354,7 +369,22 @@ function CodeBlock({
   const [copied, setCopied] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [previewRun, setPreviewRun] = useState(0);
+  const [previewWidth, setPreviewWidth] = useState(1280);
+  const [previewHeight, setPreviewHeight] = useState(800);
+  const [previewStageWidth, setPreviewStageWidth] = useState(0);
+  const previewStageRef = useRef<HTMLDivElement>(null);
   const canPreview = isPreviewableLanguage(language);
+
+  useEffect(() => {
+    const stage = previewStageRef.current;
+    if (!isPreviewOpen || !stage) return;
+
+    const updateStageWidth = () => setPreviewStageWidth(stage.clientWidth);
+    updateStageWidth();
+    const observer = new ResizeObserver(updateStageWidth);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [isPreviewOpen]);
 
   const handleCopy = async () => {
     try {
@@ -365,6 +395,10 @@ function CodeBlock({
       console.error("Gagal menyalin kode:", err);
     }
   };
+
+  const previewScale = previewStageWidth
+    ? Math.min(1, previewStageWidth / previewWidth)
+    : 1;
 
   return (
     <div className="code-block">
@@ -412,25 +446,116 @@ function CodeBlock({
       {isPreviewOpen && canPreview && (
         <section className="code-preview" aria-label={t("codePreview")}>
           <div className="code-preview-header">
+            <div className="code-preview-toolbar">
+              <div
+                className="code-preview-presets"
+                role="group"
+                aria-label={t("previewViewport")}
+              >
+                <button
+                  type="button"
+                  className={`code-preview-preset${previewWidth === 1280 && previewHeight === 800 ? " is-active" : ""}`}
+                  onClick={() => {
+                    setPreviewWidth(1280);
+                    setPreviewHeight(800);
+                  }}
+                  aria-pressed={previewWidth === 1280 && previewHeight === 800}
+                  title={t("previewDesktop")}
+                >
+                  <Monitor size={14} aria-hidden="true" />
+                  <span>{t("previewDesktop")}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`code-preview-preset${previewWidth === 768 && previewHeight === 1024 ? " is-active" : ""}`}
+                  onClick={() => {
+                    setPreviewWidth(768);
+                    setPreviewHeight(1024);
+                  }}
+                  aria-pressed={previewWidth === 768 && previewHeight === 1024}
+                  title={t("previewTablet")}
+                >
+                  <Tablet size={14} aria-hidden="true" />
+                  <span>{t("previewTablet")}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`code-preview-preset${previewWidth === 390 && previewHeight === 844 ? " is-active" : ""}`}
+                  onClick={() => {
+                    setPreviewWidth(390);
+                    setPreviewHeight(844);
+                  }}
+                  aria-pressed={previewWidth === 390 && previewHeight === 844}
+                  title={t("previewMobile")}
+                >
+                  <Smartphone size={14} aria-hidden="true" />
+                  <span>{t("previewMobile")}</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                className="code-preview-close"
+                onClick={() => setIsPreviewOpen(false)}
+                aria-label={t("closePreview")}
+                title={t("closePreview")}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="code-preview-sliders">
+              <label className="code-preview-slider">
+                <span>
+                  {t("previewWidth")}: {previewWidth}px
+                </span>
+                <input
+                  type="range"
+                  min="320"
+                  max="1280"
+                  step="10"
+                  value={previewWidth}
+                  onChange={(event) => setPreviewWidth(Number(event.target.value))}
+                  aria-label={t("previewWidth")}
+                />
+              </label>
+              <label className="code-preview-slider">
+                <span>
+                  {t("previewHeight")}: {previewHeight}px
+                </span>
+                <input
+                  type="range"
+                  min="360"
+                  max="1100"
+                  step="10"
+                  value={previewHeight}
+                  onChange={(event) => setPreviewHeight(Number(event.target.value))}
+                  aria-label={t("previewHeight")}
+                />
+              </label>
+            </div>
             <span className="code-preview-note">{t("previewSandboxNotice")}</span>
-            <button
-              type="button"
-              className="code-preview-close"
-              onClick={() => setIsPreviewOpen(false)}
-              aria-label={t("closePreview")}
-              title={t("closePreview")}
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
           </div>
-          <iframe
-            key={previewRun}
-            className="code-preview-frame"
-            title={t("codePreview")}
-            sandbox="allow-scripts"
-            referrerPolicy="no-referrer"
-            srcDoc={createPreviewDocument(language, code)}
-          />
+          <div
+            ref={previewStageRef}
+            className="code-preview-stage"
+            style={{ height: `${Math.round(previewHeight * previewScale)}px` }}
+          >
+            <iframe
+              key={previewRun}
+              className="code-preview-frame"
+              title={t("codePreview")}
+              sandbox="allow-scripts"
+              referrerPolicy="no-referrer"
+              srcDoc={createPreviewDocument(language, code)}
+              style={{
+                width: `${previewWidth}px`,
+                height: `${previewHeight}px`,
+                left: "50%",
+                marginLeft: `-${(previewWidth * previewScale) / 2}px`,
+                transform: `scale(${previewScale})`,
+                transformOrigin: "top left",
+              }}
+            />
+          </div>
         </section>
       )}
     </div>
