@@ -404,7 +404,7 @@ def _chat_input(prompt=""):
         )
     value = _input_lines[_input_index]
     _input_index += 1
-    _stdout.write(value + "\\n")
+    _stdout.write("\\n")
     return value
 
 builtins.input = _chat_input
@@ -473,7 +473,8 @@ self.onmessage = async ({ data }) => {
     self.postMessage({ type: "status", status: "loading-packages", runId });
     await pyodide.loadPackagesFromImports(code);
 
-    const capturePlots = /\\b(matplotlib|seaborn|plt)\\b/.test(code);
+    const capturePlots =
+      /\\b(?:matplotlib|plt)\\b|\\.\\s*plot\\s*\\(/.test(code);
     if (capturePlots) await pyodide.loadPackage("matplotlib");
 
     self.fetch = () => {
