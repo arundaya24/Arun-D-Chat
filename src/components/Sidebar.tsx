@@ -52,8 +52,10 @@ export function Sidebar({
   const { t } = useLanguage();
   const [filterQuery, setFilterQuery] = useState("");
   const [showRecentAfterOpen, setShowRecentAfterOpen] = useState(false);
+  const [isRecentPopupOpen, setIsRecentPopupOpen] = useState(false);
   const historyListRef = React.useRef<HTMLDivElement>(null);
   const touchStartRef = React.useRef<{ x: number; y: number } | null>(null);
+  const closedControlsRef = React.useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -72,6 +74,29 @@ export function Sidebar({
       setShowRecentAfterOpen(false);
     }
   }, [isOpen, showRecentAfterOpen]);
+
+  useEffect(() => {
+    if (!isRecentPopupOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !closedControlsRef.current?.contains(event.target)
+      ) {
+        setIsRecentPopupOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsRecentPopupOpen(false);
+    };
+
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isRecentPopupOpen]);
 
   const filteredChats = useMemo(() => {
     if (!filterQuery.trim()) return chats;
@@ -116,6 +141,22 @@ export function Sidebar({
 
     return groups;
   }, [filteredChats, t]);
+
+  const recentChats = useMemo(() => {
+    const fiveDaysAgo = Date.now() - 5 * 24 * 60 * 60 * 1000;
+    return chats
+      .filter((chat) => {
+        const updatedAt = new Date(
+          chat.updated_at || chat.created_at
+        ).getTime();
+        return Number.isFinite(updatedAt) && updatedAt >= fiveDaysAgo;
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.updated_at || b.created_at).getTime() -
+          new Date(a.updated_at || a.created_at).getTime()
+      );
+  }, [chats]);
 
   return (
     <>
@@ -306,11 +347,14 @@ export function Sidebar({
       </aside>
 
       {!isOpen && (
-        <div className="sidebar-closed-controls">
+        <div className="sidebar-closed-controls" ref={closedControlsRef}>
           <button
             type="button"
             className="sidebar-closed-button"
-            onClick={onToggleSidebar}
+            onClick={() => {
+              setIsRecentPopupOpen(false);
+              onToggleSidebar();
+            }}
             aria-label={t("openSidebar")}
             title={t("openSidebar")}
           >
@@ -320,7 +364,10 @@ export function Sidebar({
             <button
               type="button"
               className="sidebar-closed-button"
-              onClick={onNewChat}
+              onClick={() => {
+                setIsRecentPopupOpen(false);
+                onNewChat();
+              }}
               aria-label={t("newChat")}
               title={t("newChat")}
             >
@@ -329,7 +376,10 @@ export function Sidebar({
             <button
               type="button"
               className="sidebar-closed-button"
-              onClick={onOpenChatSearch}
+              onClick={() => {
+                setIsRecentPopupOpen(false);
+                onOpenChatSearch();
+              }}
               aria-label={t("searchConversations")}
               title={t("searchConversations")}
             >
@@ -339,16 +389,45 @@ export function Sidebar({
               type="button"
               className="sidebar-closed-button"
               onClick={() => {
-                setFilterQuery("");
-                setShowRecentAfterOpen(true);
-                onToggleSidebar();
+                setIsRecentPopupOpen((open) => !open);
               }}
               aria-label={t("recentChats")}
               title={t("recentChats")}
+              aria-expanded={isRecentPopupOpen}
+              aria-haspopup="dialog"
             >
               <Clock3 size={17} aria-hidden="true" />
             </button>
           </div>
+          {isRecentPopupOpen && (
+            <section
+              className="sidebar-recent-popover"
+              role="dialog"
+              aria-label={t("recentsTitle")}
+            >
+              <h2 className="sidebar-recent-heading">{t("recentsTitle")}</h2>
+              <div className="sidebar-recent-list">
+                {recentChats.length === 0 ? (
+                  <p className="sidebar-recent-empty">{t("noRecentChats")}</p>
+                ) : (
+                  recentChats.map((chat) => (
+                    <button
+                      type="button"
+                      key={chat.id}
+                      className="sidebar-recent-item"
+                      title={chat.title}
+                      onClick={() => {
+                        setIsRecentPopupOpen(false);
+                        onSelectChat(chat.id);
+                      }}
+                    >
+                      {chat.title}
+                    </button>
+                  ))
+                )}
+              </div>
+            </section>
+          )}
         </div>
       )}
     </>
