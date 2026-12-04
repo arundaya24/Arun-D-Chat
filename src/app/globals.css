@@ -267,11 +267,17 @@ input:focus-visible {
   max-height: 100dvh;
   border-right: 1px solid var(--color-border);
   background: var(--color-sidebar);
-  transition: transform var(--duration-ui) var(--ease-ui), margin-left var(--duration-ui) var(--ease-ui);
+  transition: transform 260ms var(--ease-ui), margin-left 260ms var(--ease-ui);
 }
 
 .sidebar.is-closed {
-  margin-left: calc(-1 * var(--sidebar-width, 272px));
+  margin-left: calc(
+    -1 * var(--sidebar-width, 272px) + var(--sidebar-drag-reveal, 0px)
+  );
+}
+
+.app-shell.is-sidebar-resizing .sidebar {
+  transition: transform 260ms var(--ease-ui), margin-left 0s;
 }
 
 .sidebar-resizer {

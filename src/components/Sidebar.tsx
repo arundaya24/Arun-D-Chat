@@ -26,7 +26,6 @@ interface SidebarProps {
   isOpen: boolean;
   onToggleSidebar: () => void;
   memoryCount: number;
-  sidebarWidth: number;
   onResizeStart: (e: React.PointerEvent<HTMLDivElement>) => void;
 }
 
@@ -46,7 +45,6 @@ export function Sidebar({
   isOpen,
   onToggleSidebar,
   memoryCount,
-  sidebarWidth,
   onResizeStart,
 }: SidebarProps) {
   const { t } = useLanguage();
@@ -160,7 +158,6 @@ export function Sidebar({
 
       <aside
         className={`sidebar${isOpen ? " is-open" : " is-closed"}`}
-        style={{ "--sidebar-width": `${sidebarWidth}px` } as React.CSSProperties}
         onTouchStart={(event) => {
           const touch = event.changedTouches[0];
           touchStartRef.current = { x: touch.clientX, y: touch.clientY };

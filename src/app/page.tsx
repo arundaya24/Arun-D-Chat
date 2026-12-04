@@ -154,11 +154,16 @@ function ChatWorkspace() {
   const [isMessagesLoading, setIsMessagesLoading] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(272);
+  const appShellRef = useRef<HTMLDivElement>(null);
+  const sidebarWidthRef = useRef(sidebarWidth);
   const isResizingRef = useRef(false);
   const sidebarResizeStartRef = useRef<{
     x: number;
     width: number;
     wasOpen: boolean;
+    pointerId: number;
+    shellLeft: number;
+    reveal: number;
   } | null>(null);
   const [isClearingHistory, setIsClearingHistory] = useState(false);
   const [isMemoryModalOpen, setIsMemoryModalOpen] = useState(false);
@@ -220,37 +225,72 @@ function ChatWorkspace() {
     event: React.PointerEvent<HTMLDivElement>
   ) => {
     event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    const appShell = appShellRef.current;
+    appShell?.setPointerCapture(event.pointerId);
+    appShell?.classList.add("is-sidebar-resizing");
+    appShell?.style.removeProperty("--sidebar-drag-reveal");
     isResizingRef.current = true;
     sidebarResizeStartRef.current = {
       x: event.clientX,
-      width: sidebarWidth,
+      width: sidebarWidthRef.current,
       wasOpen: isSidebarOpen,
+      pointerId: event.pointerId,
+      shellLeft: appShell?.getBoundingClientRect().left ?? 0,
+      reveal: 0,
     };
   };
 
   useEffect(() => {
     const handlePointerMove = (event: PointerEvent) => {
       const start = sidebarResizeStartRef.current;
-      if (!isResizingRef.current || !start) return;
+      if (
+        !isResizingRef.current ||
+        !start ||
+        event.pointerId !== start.pointerId
+      ) {
+        return;
+      }
       const delta = event.clientX - start.x;
+      const appShell = appShellRef.current;
       if (!start.wasOpen) {
-        if (delta >= 36) setIsSidebarOpen(true);
+        const reveal = Math.max(0, event.clientX - start.shellLeft);
+        start.reveal = reveal;
+        if (reveal < start.width) {
+          appShell?.style.setProperty("--sidebar-drag-reveal", `${reveal}px`);
+          return;
+        }
+        appShell?.style.removeProperty("--sidebar-drag-reveal");
+        setIsSidebarOpen(true);
+        const nextWidth = Math.min(480, Math.max(220, reveal));
+        sidebarWidthRef.current = nextWidth;
+        appShell?.style.setProperty("--sidebar-width", `${nextWidth}px`);
         return;
       }
 
       const nextWidth = start.width + delta;
       if (nextWidth <= 160) {
-        setIsSidebarOpen(false);
+        appShell?.classList.remove("is-sidebar-resizing");
         isResizingRef.current = false;
         sidebarResizeStartRef.current = null;
+        setIsSidebarOpen(false);
+        setSidebarWidth(sidebarWidthRef.current);
         return;
       }
-      setSidebarWidth(Math.min(480, Math.max(220, nextWidth)));
+      const boundedWidth = Math.min(480, Math.max(220, nextWidth));
+      sidebarWidthRef.current = boundedWidth;
+      appShell?.style.setProperty("--sidebar-width", `${boundedWidth}px`);
     };
-    const handlePointerEnd = () => {
+    const handlePointerEnd = (event: PointerEvent) => {
+      const start = sidebarResizeStartRef.current;
+      if (!start || event.pointerId !== start.pointerId) return;
       isResizingRef.current = false;
       sidebarResizeStartRef.current = null;
+      appShellRef.current?.classList.remove("is-sidebar-resizing");
+      appShellRef.current?.style.removeProperty("--sidebar-drag-reveal");
+      if (!start.wasOpen && start.reveal >= start.width * 0.35) {
+        setIsSidebarOpen(true);
+      }
+      setSidebarWidth(sidebarWidthRef.current);
     };
 
     window.addEventListener("pointermove", handlePointerMove);
@@ -1294,7 +1334,11 @@ function ChatWorkspace() {
   const isEmptyChat = messages.length === 0 && !isMessagesLoading;
 
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      ref={appShellRef}
+      style={{ "--sidebar-width": `${sidebarWidth}px` } as React.CSSProperties}
+    >
       <ArtisanalCanvas theme={theme} accent={accentColor} />
       <Sidebar
         chats={chats}
@@ -1307,7 +1351,6 @@ function ChatWorkspace() {
         isOpen={isSidebarOpen}
         onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
         memoryCount={memoryCount}
-        sidebarWidth={sidebarWidth}
         onResizeStart={handleSidebarResizeStart}
       />
 
