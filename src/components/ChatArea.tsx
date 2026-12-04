@@ -246,34 +246,27 @@ export const ChatArea = React.memo(function ChatArea({
     }
   };
 
+  const errorNotice = errorMessage && (
+    <div role="alert" className="chat-error-banner">
+      <span>{errorMessage}</span>
+      {onDismissError && (
+        <button
+          type="button"
+          onClick={onDismissError}
+          className="chat-error-dismiss active:scale-95"
+        >
+          {t("close")}
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div
       ref={scrollContainerRef}
       onScroll={handleScroll}
       className="chat-scroll"
     >
-      {isSearchingWeb && (
-        <div className="web-search-status" role="status" aria-live="polite">
-          <Search size={15} aria-hidden="true" />
-          <span>{t("searchingWeb")}</span>
-          <span className="web-search-spinner" aria-hidden="true" />
-        </div>
-      )}
-      {errorMessage && (
-        <div role="alert" className="chat-error-banner">
-          <span>{errorMessage}</span>
-          {onDismissError && (
-            <button
-              type="button"
-              onClick={onDismissError}
-              className="chat-error-dismiss active:scale-95"
-            >
-              {t("close")}
-            </button>
-          )}
-        </div>
-      )}
-
       {messages.length === 0 && isMessagesLoading ? (
         <div className="chat-loading-placeholder">
           <div className="chat-loading-spinner" />
@@ -530,7 +523,7 @@ export const ChatArea = React.memo(function ChatArea({
             );
           })}
 
-          {isLoading && (
+          {(isLoading || isSearchingWeb || errorMessage) && (
             <div className="message-row is-assistant">
               <div className="message-profile">
                 <div className="message-mark is-assistant">
@@ -541,26 +534,41 @@ export const ChatArea = React.memo(function ChatArea({
                 </div>
               </div>
               <div className="message-main">
-                <div className="typing-indicator">
-                  <div className="typing-bars" aria-hidden="true">
-                    <span></span>
-                    <span></span>
-                    <span></span>
+                {isSearchingWeb && (
+                  <div
+                    className="web-search-status"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <Search size={15} aria-hidden="true" />
+                    <span>{t("searchingWeb")}</span>
+                    <span className="web-search-spinner" aria-hidden="true" />
                   </div>
-                  <span className="font-mono text-[11px]">
-                    {hasTrailingUserDocuments(messages)
-                      ? t("analyzingDocuments")
-                      : hasTrailingUserImages(messages)
-                        ? t("analyzingImages")
-                        : t("processingResponse")}
-                  </span>
-                </div>
+                )}
+                {isLoading && (
+                  <div className="typing-indicator">
+                    <div className="typing-bars" aria-hidden="true">
+                      <span></span>
+                      <span></span>
+                      <span></span>
+                    </div>
+                    <span className="font-mono text-[11px]">
+                      {hasTrailingUserDocuments(messages)
+                        ? t("analyzingDocuments")
+                        : hasTrailingUserImages(messages)
+                          ? t("analyzingImages")
+                          : t("processingResponse")}
+                    </span>
+                  </div>
+                )}
+                {errorNotice}
               </div>
             </div>
           )}
 
         </div>
       )}
+      {messages.length === 0 && errorNotice}
 
       {lightboxImage && (
         <div
