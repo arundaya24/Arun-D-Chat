@@ -45,6 +45,7 @@ import {
   Menu,
   Settings,
   Sparkles,
+  Trash2,
   UserRound,
 } from "lucide-react";
 
@@ -657,7 +658,13 @@ function ChatWorkspace() {
   };
 
   const handleClearAllChats = async () => {
-    if (isEditingMessageRef.current || isClearingHistory) return;
+    if (
+      isEditingMessageRef.current ||
+      isClearingHistory ||
+      chats.length === 0
+    ) {
+      return;
+    }
     if (!confirm(t("confirmClearAllHistory"))) return;
 
     setIsClearingHistory(true);
@@ -677,6 +684,7 @@ function ChatWorkspace() {
       handleNewChat();
       setChats([]);
       setIsSidebarOpen(false);
+      setIsSettingsOpen(false);
       try {
         localStorage.setItem("arun_chats_cache", "[]");
       } catch {}
@@ -1159,8 +1167,6 @@ function ChatWorkspace() {
         onSelectChat={handleSelectChat}
         onNewChat={handleNewChat}
         onDeleteChat={handleDeleteChat}
-        onClearAllChats={handleClearAllChats}
-        isClearingHistory={isClearingHistory}
         onOpenMemoryModal={() => setIsMemoryModalOpen(true)}
         isOpen={isSidebarOpen}
         onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
@@ -1379,6 +1385,25 @@ function ChatWorkspace() {
                       <small>{t("manageFacts")}</small>
                     </span>
                     <span className="settings-count">{memoryCount}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`settings-item is-danger${isClearingHistory ? " is-busy" : ""}`}
+                    onClick={() => {
+                      void handleClearAllChats();
+                    }}
+                    disabled={isClearingHistory || chats.length === 0}
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                    <span className="settings-item-copy">
+                      <span>
+                        {isClearingHistory
+                          ? t("clearingHistory")
+                          : t("clearAllHistory")}
+                      </span>
+                      <small>{t("clearAllHistoryHint")}</small>
+                    </span>
+                    <span className="settings-count">{chats.length}</span>
                   </button>
                 </div>
               )}

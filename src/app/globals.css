@@ -332,7 +332,6 @@ input:focus-visible {
 
 .sidebar-new-chat,
 .memory-action,
-.clear-history-button,
 .history-select,
 .history-delete,
 .mobile-menu,
@@ -441,31 +440,6 @@ input:focus-visible {
 
 .history-search input::placeholder {
   color: var(--color-subtle);
-}
-
-.clear-history-button {
-  display: inline-flex;
-  min-height: 32px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  margin: 0 0 10px;
-  border-color: rgb(228 134 123 / 24%);
-  border-radius: 8px;
-  background: rgb(228 134 123 / 6%);
-  color: var(--color-danger);
-  font-size: 11px;
-}
-
-.clear-history-button:hover:not(:disabled) {
-  border-color: rgb(228 134 123 / 42%);
-  background: rgb(228 134 123 / 12%);
-}
-
-.clear-history-button:disabled {
-  cursor: wait;
-  opacity: 0.6;
 }
 
 .history-list {
@@ -963,11 +937,39 @@ input:focus-visible {
     color var(--duration-ui) var(--ease-ui);
 }
 
-.settings-item:hover,
-.settings-item:focus-visible {
+.settings-item:hover:not(:disabled),
+.settings-item:focus-visible:not(:disabled) {
   border-color: var(--color-border);
   background: var(--color-surface-hover);
   color: var(--color-ink);
+}
+
+.settings-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.settings-item.is-danger {
+  margin-top: 2px;
+  border-color: color-mix(in srgb, var(--color-danger) 22%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 6%, transparent);
+  color: var(--color-danger);
+}
+
+.settings-item.is-danger .settings-item-copy {
+  color: var(--color-danger);
+}
+
+.settings-item.is-danger:hover:not(:disabled),
+.settings-item.is-danger:focus-visible:not(:disabled) {
+  border-color: color-mix(in srgb, var(--color-danger) 42%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  color: var(--color-danger);
+}
+
+.settings-item.is-danger.is-busy:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 
 .settings-item-copy {

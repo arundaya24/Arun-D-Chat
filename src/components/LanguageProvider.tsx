@@ -110,6 +110,7 @@ const translations = {
     deleteConversation: "Hapus percakapan",
     confirmDeleteConversation: "Hapus percakapan ini secara permanen?",
     clearAllHistory: "Hapus semua riwayat",
+    clearAllHistoryHint: "Hapus permanen semua percakapan",
     clearingHistory: "Menghapus riwayat...",
     confirmClearAllHistory:
       "Hapus seluruh riwayat percakapan secara permanen? Memori AI kamu tidak akan dihapus.",
@@ -333,6 +334,7 @@ const translations = {
     deleteConversation: "Delete conversation",
     confirmDeleteConversation: "Delete this conversation permanently?",
     clearAllHistory: "Clear all history",
+    clearAllHistoryHint: "Permanently delete all conversations",
     clearingHistory: "Clearing history...",
     confirmClearAllHistory:
       "Permanently delete all conversation history? Your AI memories will not be deleted.",
