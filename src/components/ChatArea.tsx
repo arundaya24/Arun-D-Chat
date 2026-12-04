@@ -41,6 +41,7 @@ import {
 import {
   extractDocumentAttachments,
 } from "@/lib/chat/documents";
+import type { ChatDocumentAttachment } from "@/lib/chat/documents";
 import { sanitizeUnicode } from "@/lib/utils";
 
 interface ChatAreaProps {
@@ -89,6 +90,8 @@ export const ChatArea = React.memo(function ChatArea({
     src: string;
     name: string;
   } | null>(null);
+  const [documentPreview, setDocumentPreview] =
+    useState<ChatDocumentAttachment | null>(null);
   const [editingMessageIndex, setEditingMessageIndex] = useState<number | null>(
     null
   );
@@ -126,18 +129,20 @@ export const ChatArea = React.memo(function ChatArea({
     setPendingEditIndex(null);
     setEditError(null);
     setLightboxImage(null);
+    setDocumentPreview(null);
   }, [activeChatId]);
 
   useEffect(() => {
-    if (!lightboxImage) return;
+    if (!lightboxImage && !documentPreview) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setLightboxImage(null);
+        setDocumentPreview(null);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [lightboxImage]);
+  }, [documentPreview, lightboxImage]);
 
   const handleScroll = () => {
     if (!scrollContainerRef.current) return;
@@ -367,10 +372,13 @@ export const ChatArea = React.memo(function ChatArea({
                         const isSheet =
                           doc.format === "xlsx" || doc.format === "csv";
                         return (
-                          <div
+                          <button
+                            type="button"
                             key={doc.id}
                             className="message-document-chip"
                             title={doc.warning || doc.name}
+                            aria-label={`${t("openDocument")}: ${doc.name}`}
+                            onClick={() => setDocumentPreview(doc)}
                           >
                             <span
                               className={`composer-document-icon is-${doc.format}`}
@@ -392,7 +400,8 @@ export const ChatArea = React.memo(function ChatArea({
                                 {doc.unitLabel ? ` • ${doc.unitLabel}` : ""}
                               </span>
                             </span>
-                          </div>
+                            <ExternalLink size={13} aria-hidden="true" />
+                          </button>
                         );
                       })}
                     </div>
@@ -575,6 +584,80 @@ export const ChatArea = React.memo(function ChatArea({
             className="image-lightbox-img"
             onClick={(event) => event.stopPropagation()}
           />
+        </div>
+      )}
+
+      {documentPreview && (
+        <div
+          className="document-preview-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${t("documentPreview")}: ${documentPreview.name}`}
+          onClick={() => setDocumentPreview(null)}
+        >
+          <section
+            className="document-preview-dialog"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="document-preview-header">
+              <div className="document-preview-heading">
+                <span
+                  className={`composer-document-icon is-${documentPreview.format}`}
+                  aria-hidden="true"
+                >
+                  {documentPreview.format === "xlsx" ||
+                  documentPreview.format === "csv" ? (
+                    <FileSpreadsheet size={17} />
+                  ) : (
+                    <FileText size={17} />
+                  )}
+                </span>
+                <div className="document-preview-title">
+                  <strong>{documentPreview.name}</strong>
+                  <span>
+                    {documentPreview.format.toUpperCase()} •{" "}
+                    {formatFileSize(documentPreview.size)} •{" "}
+                    {documentPreview.totalChunks} {t("documentChunksLabel")}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="document-preview-close"
+                onClick={() => setDocumentPreview(null)}
+                aria-label={t("closeDocumentPreview")}
+              >
+                <X size={18} />
+              </button>
+            </header>
+            <p className="document-preview-notice">
+              {t("documentTextPreviewNotice")}
+            </p>
+            {documentPreview.warning && (
+              <p className="document-preview-warning">
+                {documentPreview.warning}
+              </p>
+            )}
+            {documentPreview.truncated && (
+              <p className="document-preview-warning">
+                {t("documentPreviewTruncated")}
+              </p>
+            )}
+            <div className="document-preview-content">
+              {documentPreview.chunks.map((chunk) => (
+                <section
+                  key={`${documentPreview.id}-${chunk.index}`}
+                  className="document-preview-chunk"
+                >
+                  <h3>
+                    {chunk.section} • {chunk.index + 1}/
+                    {documentPreview.totalChunks}
+                  </h3>
+                  <pre>{chunk.content}</pre>
+                </section>
+              ))}
+            </div>
+          </section>
         </div>
       )}
     </div>

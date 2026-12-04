@@ -2469,6 +2469,22 @@ html.light .composer-document-icon.is-pptx {
   border: 1px solid var(--color-border-strong);
   border-radius: 12px;
   background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  color: var(--color-ink);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color var(--duration-ui) var(--ease-ui),
+    background var(--duration-ui) var(--ease-ui);
+}
+
+.message-document-chip:hover {
+  border-color: var(--color-accent);
+  background: var(--color-surface-raised);
+}
+
+.message-document-chip:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 .message-document-copy {
@@ -2528,6 +2544,122 @@ html.light .composer-document-icon.is-pptx {
   border-radius: 12px;
   object-fit: contain;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.document-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 81;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 8, 7, 0.78);
+  backdrop-filter: blur(8px);
+}
+
+.document-preview-dialog {
+  display: flex;
+  width: min(100%, 900px);
+  max-height: min(88vh, 960px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 14px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: var(--color-modal-shadow);
+}
+
+.document-preview-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.document-preview-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.document-preview-title {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.document-preview-title strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.document-preview-title span,
+.document-preview-notice,
+.document-preview-warning {
+  color: var(--color-subtle);
+  font-size: 11px;
+}
+
+.document-preview-close {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-raised);
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.document-preview-notice,
+.document-preview-warning {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 9px 18px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.document-preview-warning {
+  color: var(--color-danger);
+}
+
+.document-preview-content {
+  overflow: auto;
+  padding: 4px 18px 18px;
+}
+
+.document-preview-chunk {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.document-preview-chunk h3 {
+  margin: 0 0 8px;
+  color: var(--color-subtle);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.document-preview-chunk pre {
+  margin: 0;
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .message-content {

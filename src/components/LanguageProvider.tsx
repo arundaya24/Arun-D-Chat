@@ -246,6 +246,12 @@ const translations = {
     documentChunksLabel: "bagian",
     imagePreview: "Pratinjau gambar",
     documentPreview: "Pratinjau dokumen",
+    openDocument: "Buka pratinjau dokumen",
+    closeDocumentPreview: "Tutup pratinjau dokumen",
+    documentTextPreviewNotice:
+      "Pratinjau menampilkan teks yang berhasil diekstrak; tata letak dan ilustrasi asli tidak ditampilkan.",
+    documentPreviewTruncated:
+      "Dokumen terlalu besar untuk diindeks sepenuhnya; sebagian isi mungkin tidak tersedia.",
     uploadedImageAlt: "Gambar terlampir",
     closeImagePreview: "Tutup pratinjau gambar",
   },
@@ -480,6 +486,12 @@ const translations = {
     documentChunksLabel: "chunks",
     imagePreview: "Image preview",
     documentPreview: "Document preview",
+    openDocument: "Open document preview",
+    closeDocumentPreview: "Close document preview",
+    documentTextPreviewNotice:
+      "This preview shows extracted text; the original layout and illustrations are not displayed.",
+    documentPreviewTruncated:
+      "The document was too large to index fully; some content may be unavailable.",
     uploadedImageAlt: "Attached image",
     closeImagePreview: "Close image preview",
   },
