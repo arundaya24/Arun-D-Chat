@@ -335,6 +335,12 @@ export function Sidebar({
 
       {!isOpen && (
         <div className="sidebar-closed-controls" ref={closedControlsRef}>
+          <div
+            className="sidebar-closed-resizer"
+            onPointerDown={onResizeStart}
+            title={t("resizeSidebar") || "Geser kanggo mbukak sidebar"}
+            aria-label={t("openSidebar")}
+          />
           <button
             type="button"
             className="sidebar-closed-button"

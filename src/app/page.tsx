@@ -155,9 +155,11 @@ function ChatWorkspace() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(272);
   const isResizingRef = useRef(false);
-  const sidebarResizeStartRef = useRef<{ x: number; width: number } | null>(
-    null
-  );
+  const sidebarResizeStartRef = useRef<{
+    x: number;
+    width: number;
+    wasOpen: boolean;
+  } | null>(null);
   const [isClearingHistory, setIsClearingHistory] = useState(false);
   const [isMemoryModalOpen, setIsMemoryModalOpen] = useState(false);
   const [isChatSearchOpen, setIsChatSearchOpen] = useState(false);
@@ -220,6 +222,7 @@ function ChatWorkspace() {
     sidebarResizeStartRef.current = {
       x: event.clientX,
       width: sidebarWidth,
+      wasOpen: isSidebarOpen,
     };
   };
 
@@ -227,9 +230,20 @@ function ChatWorkspace() {
     const handlePointerMove = (event: PointerEvent) => {
       const start = sidebarResizeStartRef.current;
       if (!isResizingRef.current || !start) return;
-      setSidebarWidth(
-        Math.min(480, Math.max(220, start.width + event.clientX - start.x))
-      );
+      const delta = event.clientX - start.x;
+      if (!start.wasOpen) {
+        if (delta >= 36) setIsSidebarOpen(true);
+        return;
+      }
+
+      const nextWidth = start.width + delta;
+      if (nextWidth <= 160) {
+        setIsSidebarOpen(false);
+        isResizingRef.current = false;
+        sidebarResizeStartRef.current = null;
+        return;
+      }
+      setSidebarWidth(Math.min(480, Math.max(220, nextWidth)));
     };
     const handlePointerUp = () => {
       isResizingRef.current = false;

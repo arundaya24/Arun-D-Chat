@@ -283,6 +283,7 @@ input:focus-visible {
   cursor: ew-resize;
   z-index: 45;
   background: transparent;
+  touch-action: none;
 }
 
 .sidebar-resizer:hover {
@@ -363,6 +364,23 @@ input:focus-visible {
   padding: 10px 4px;
   border-right: 1px solid var(--color-border);
   background: var(--color-sidebar);
+}
+
+.sidebar-closed-resizer {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  z-index: 47;
+  width: 8px;
+  height: 100%;
+  cursor: ew-resize;
+  background: transparent;
+  touch-action: none;
+}
+
+.sidebar-closed-resizer:hover {
+  background: var(--color-border);
+  opacity: 0.5;
 }
 
 .sidebar-recent-popover {
