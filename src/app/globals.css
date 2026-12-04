@@ -3188,9 +3188,16 @@ html.light .code-preview-close:hover {
 
 .python-input-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+  min-width: 0;
   color: var(--color-muted);
   font-size: 11px;
+}
+
+.python-input-field > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .python-input-field textarea {

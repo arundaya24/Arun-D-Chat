@@ -240,9 +240,9 @@ const translations = {
     pythonRunning: "Menjalankan kode Python...",
     pythonTimeout: "Waktu eksekusi Python habis (90 detik).",
     pythonInputHint:
-      "Input program (satu nilai per baris, sesuai urutan input(); Enter mengirim, Shift+Enter menambah baris. Program dijalankan ulang dari awal.)",
+      "Input program (satu nilai per baris sesuai urutan input(); Enter kirim, Shift+Enter baris baru)",
     pythonInputRequired:
-      "Program meminta input tambahan. Isi semua nilai dari awal sesuai urutan input(), lalu tekan Enter atau Kirim input.",
+      "Program dijalankan ulang dari awal dan meminta input tambahan. Isi semua nilai dari awal sesuai urutan input(), lalu kirim.",
     pythonSubmitInput: "Kirim input",
     pythonNoOutput: "Kode selesai tanpa menghasilkan teks atau grafik.",
     pythonOutput: "Output",
@@ -505,9 +505,9 @@ const translations = {
     pythonRunning: "Running Python code...",
     pythonTimeout: "Python execution timed out (90 seconds).",
     pythonInputHint:
-      "Program input (one value per line, in input() order; Enter sends, Shift+Enter adds a line. The program restarts from the beginning.)",
+      "Program input (one value per line in input() order; Enter sends, Shift+Enter adds a line)",
     pythonInputRequired:
-      "The program needs more input. Enter all values from the beginning in input() order, then press Enter or Send input.",
+      "The program restarts from the beginning and needs more input. Enter all values from the beginning in input() order, then send.",
     pythonSubmitInput: "Send input",
     pythonNoOutput: "Code finished without text or plots.",
     pythonOutput: "Output",
