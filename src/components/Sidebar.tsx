@@ -22,6 +22,8 @@ interface SidebarProps {
   isOpen: boolean;
   onToggleSidebar: () => void;
   memoryCount: number;
+  sidebarWidth: number;
+  onResizeStart: (e: React.PointerEvent) => void;
 }
 
 interface ChatGroup {
@@ -39,6 +41,8 @@ export function Sidebar({
   isOpen,
   onToggleSidebar,
   memoryCount,
+  sidebarWidth,
+  onResizeStart,
 }: SidebarProps) {
   const { t } = useLanguage();
   const [filterQuery, setFilterQuery] = useState("");
@@ -107,7 +111,15 @@ export function Sidebar({
         />
       )}
 
-      <aside className={`sidebar${isOpen ? " is-open" : ""}`}>
+      <aside
+        className={`sidebar${isOpen ? " is-open" : " is-closed"}`}
+        style={{ "--sidebar-width": `${sidebarWidth}px` } as React.CSSProperties}
+      >
+        <div
+          className="sidebar-resizer"
+          onPointerDown={onResizeStart}
+          title={t("resizeSidebar") || "Geser untuk mengubah lebar sidebar"}
+        />
         <div className="sidebar-top">
           <div className="brand-row">
             <div className="brand-mark" aria-hidden="true">
