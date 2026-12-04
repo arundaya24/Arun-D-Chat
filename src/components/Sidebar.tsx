@@ -51,9 +51,7 @@ export function Sidebar({
 }: SidebarProps) {
   const { t } = useLanguage();
   const [filterQuery, setFilterQuery] = useState("");
-  const [showRecentAfterOpen, setShowRecentAfterOpen] = useState(false);
   const [isRecentPopupOpen, setIsRecentPopupOpen] = useState(false);
-  const historyListRef = React.useRef<HTMLDivElement>(null);
   const touchStartRef = React.useRef<{ x: number; y: number } | null>(null);
   const closedControlsRef = React.useRef<HTMLDivElement>(null);
 
@@ -65,15 +63,6 @@ export function Sidebar({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onToggleSidebar]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    if (showRecentAfterOpen) {
-      historyListRef.current?.scrollTo({ top: 0 });
-      historyListRef.current?.focus();
-      setShowRecentAfterOpen(false);
-    }
-  }, [isOpen, showRecentAfterOpen]);
 
   useEffect(() => {
     if (!isRecentPopupOpen) return;
@@ -286,9 +275,7 @@ export function Sidebar({
             </div>
           ) : (
             <div
-              ref={historyListRef}
               className="history-list"
-              tabIndex={-1}
               aria-label={t("recentChats")}
             >
               {groupedChats.map((group) => (
