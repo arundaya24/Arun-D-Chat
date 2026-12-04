@@ -1143,20 +1143,9 @@ export async function POST(req: Request) {
           }
         }
 
-        if (
-          validText.length > 0 &&
-          userPrompt.length > 0 &&
-          !hasCurrentImages &&
-          !hasCurrentDocuments &&
-          !hasAnyDocuments &&
-          webPages.length === 0 &&
-          !shouldSearch &&
-          searchOutcome.sources.length === 0 &&
-          extractWebUrls([validText], { includeBareDomains: false }).length === 0
-        ) {
+        if (validText.length > 0 && userPrompt.trim().length > 0) {
           void extractAndSaveMemories(
             userPrompt,
-            validText,
             userId,
             createChatModel(model, getProviderKey(settings, model.provider) || "")
           ).catch((error) =>
