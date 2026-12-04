@@ -3180,8 +3180,10 @@ html.light .code-preview-close:hover {
 
 .python-result-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 12px;
+  min-width: 0;
 }
 
 .python-input-field {
@@ -3248,17 +3250,23 @@ html.light .code-preview-close:hover {
 }
 
 .python-output-plot {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
   padding: 8px;
   border: 1px solid var(--color-border);
   border-radius: 7px;
   background: #fff;
+  overflow: hidden;
 }
 
 .python-output-plot img {
   display: block;
   width: 100%;
+  max-width: 100%;
   height: auto;
+  object-fit: contain;
 }
 
 .code-preview-stage {
