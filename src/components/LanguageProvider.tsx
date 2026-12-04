@@ -109,6 +109,11 @@ const translations = {
     older: "Lebih Lama",
     deleteConversation: "Hapus percakapan",
     confirmDeleteConversation: "Hapus percakapan ini secara permanen?",
+    clearAllHistory: "Hapus semua riwayat",
+    clearingHistory: "Menghapus riwayat...",
+    confirmClearAllHistory:
+      "Hapus seluruh riwayat percakapan secara permanen? Memori AI kamu tidak akan dihapus.",
+    clearHistoryFailed: "Riwayat percakapan gagal dihapus. Coba lagi.",
     manageMemory: "Kelola memori",
     memoryAI: "Memori AI",
     manageFacts: "Kelola fakta dan preferensi",
@@ -327,6 +332,11 @@ const translations = {
     older: "Older",
     deleteConversation: "Delete conversation",
     confirmDeleteConversation: "Delete this conversation permanently?",
+    clearAllHistory: "Clear all history",
+    clearingHistory: "Clearing history...",
+    confirmClearAllHistory:
+      "Permanently delete all conversation history? Your AI memories will not be deleted.",
+    clearHistoryFailed: "Could not delete conversation history. Please try again.",
     manageMemory: "Manage memory",
     memoryAI: "AI memory",
     manageFacts: "Manage facts and preferences",

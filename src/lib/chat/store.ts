@@ -190,6 +190,31 @@ export const localChatsStore = {
     return true;
   },
 
+  deleteAllConversations(userId: string = "user_default_01"): number {
+    ensureStorageLoaded();
+    const conversations = globalThis.__local_conversations || [];
+    const deletedIds = new Set(
+      conversations
+        .filter((conversation) => conversation.user_id === userId)
+        .map((conversation) => conversation.id)
+    );
+
+    globalThis.__local_conversations = conversations.filter(
+      (conversation) => conversation.user_id !== userId
+    );
+    globalThis.__local_messages = (globalThis.__local_messages || []).filter(
+      (message) =>
+        !deletedIds.has(message.conversation_id) &&
+        !deletedIds.has(message.chat_id || "")
+    );
+    for (const id of deletedIds) {
+      delete globalThis.__local_model_preferences?.[id];
+    }
+
+    persistStorage();
+    return deletedIds.size;
+  },
+
   getMessages(conversationId: string): ChatMessage[] {
     ensureStorageLoaded();
     const list = globalThis.__local_messages || [];

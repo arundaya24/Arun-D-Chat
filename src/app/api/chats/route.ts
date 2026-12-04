@@ -3,6 +3,7 @@ import {
   fetchUserConversations,
   createNewConversation,
   deleteConversationRecord,
+  deleteAllConversationRecords,
 } from "@/lib/chat/database";
 
 export async function GET(req: Request) {
@@ -51,6 +52,12 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
+    const userId = searchParams.get("userId") || "user_default_01";
+    if (searchParams.get("all") === "true") {
+      const deletedCount = await deleteAllConversationRecords(userId);
+      return NextResponse.json({ success: true, deletedCount });
+    }
+
     const id = searchParams.get("id");
 
     if (!id) {
@@ -62,7 +69,11 @@ export async function DELETE(req: Request) {
 
     await deleteConversationRecord(id);
     return NextResponse.json({ success: true });
-  } catch (err: any) {
-    return NextResponse.json({ success: true });
+  } catch (err) {
+    console.error("Gagal menghapus riwayat percakapan:", err);
+    return NextResponse.json(
+      { error: "Gagal menghapus riwayat percakapan." },
+      { status: 500 }
+    );
   }
 }

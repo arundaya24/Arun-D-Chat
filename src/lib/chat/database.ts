@@ -175,6 +175,68 @@ export async function deleteConversationRecord(id: string): Promise<boolean> {
   return true;
 }
 
+export async function deleteAllConversationRecords(
+  userId: string = "user_default_01"
+): Promise<number> {
+  const supabase = isSupabaseConfigured() ? getSupabaseAdmin() : null;
+  if (supabase) {
+    const { data: conversations, error: conversationsError } = await supabase
+      .from("conversations")
+      .select("id")
+      .eq("user_id", userId);
+    if (conversationsError) throw conversationsError;
+
+    const { data: chats, error: chatsError } = await supabase
+      .from("chats")
+      .select("id")
+      .eq("user_id", userId);
+    if (chatsError) throw chatsError;
+
+    const conversationIds = (conversations || []).map(({ id }) => id);
+    const chatIds = (chats || []).map(({ id }) => id);
+    const allIds = Array.from(new Set([...conversationIds, ...chatIds]));
+
+    if (conversationIds.length > 0) {
+      const { error } = await supabase
+        .from("messages")
+        .delete()
+        .in("conversation_id", conversationIds);
+      if (error) throw error;
+    }
+
+    if (chatIds.length > 0) {
+      const { error } = await supabase
+        .from("messages")
+        .delete()
+        .in("chat_id", chatIds);
+      if (error) throw error;
+    }
+
+    if (allIds.length > 0) {
+      const { error: preferencesError } = await supabase
+        .from("conversation_model_preferences")
+        .delete()
+        .in("conversation_id", allIds);
+      if (preferencesError) throw preferencesError;
+    }
+
+    if (conversationIds.length > 0) {
+      const { error } = await supabase
+        .from("conversations")
+        .delete()
+        .in("id", conversationIds);
+      if (error) throw error;
+    }
+
+    if (chatIds.length > 0) {
+      const { error } = await supabase.from("chats").delete().in("id", chatIds);
+      if (error) throw error;
+    }
+  }
+
+  return localChatsStore.deleteAllConversations(userId);
+}
+
 export async function fetchConversationMessages(
   conversationId: string
 ): Promise<ChatMessage[]> {

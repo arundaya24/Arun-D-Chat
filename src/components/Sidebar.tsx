@@ -18,6 +18,8 @@ interface SidebarProps {
   onSelectChat: (chatId: string) => void;
   onNewChat: () => void;
   onDeleteChat: (chatId: string) => void;
+  onClearAllChats: () => void;
+  isClearingHistory: boolean;
   onOpenMemoryModal: () => void;
   isOpen: boolean;
   onToggleSidebar: () => void;
@@ -35,6 +37,8 @@ export function Sidebar({
   onSelectChat,
   onNewChat,
   onDeleteChat,
+  onClearAllChats,
+  isClearingHistory,
   onOpenMemoryModal,
   isOpen,
   onToggleSidebar,
@@ -179,6 +183,18 @@ export function Sidebar({
               aria-label={t("searchConversations")}
             />
           </label>
+
+          {chats.length > 0 && (
+            <button
+              type="button"
+              onClick={onClearAllChats}
+              className="clear-history-button"
+              disabled={isClearingHistory}
+            >
+              <Trash2 size={13} aria-hidden="true" />
+              {isClearingHistory ? t("clearingHistory") : t("clearAllHistory")}
+            </button>
+          )}
 
           {groupedChats.length === 0 ? (
             <div className="history-empty">

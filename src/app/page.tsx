@@ -76,6 +76,7 @@ function ChatWorkspace() {
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [isMessagesLoading, setIsMessagesLoading] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isClearingHistory, setIsClearingHistory] = useState(false);
   const [isMemoryModalOpen, setIsMemoryModalOpen] = useState(false);
   const [isDisplayNameModalOpen, setIsDisplayNameModalOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -655,6 +656,38 @@ function ChatWorkspace() {
     }
   };
 
+  const handleClearAllChats = async () => {
+    if (isEditingMessageRef.current || isClearingHistory) return;
+    if (!confirm(t("confirmClearAllHistory"))) return;
+
+    setIsClearingHistory(true);
+    setErrorMessage(null);
+    if (isLoading) stop();
+
+    try {
+      const response = await fetch(
+        "/api/chats?all=true&userId=user_default_01",
+        { method: "DELETE" }
+      );
+      if (!response.ok) {
+        throw new Error(`Permintaan hapus riwayat gagal (${response.status}).`);
+      }
+
+      messagesCacheRef.current.clear();
+      handleNewChat();
+      setChats([]);
+      setIsSidebarOpen(false);
+      try {
+        localStorage.setItem("arun_chats_cache", "[]");
+      } catch {}
+    } catch (err) {
+      console.error("Gagal menghapus seluruh riwayat chat:", err);
+      setErrorMessage(t("clearHistoryFailed"));
+    } finally {
+      setIsClearingHistory(false);
+    }
+  };
+
   const handleSendPreset = useCallback((presetText: string) => {
     setInput(presetText);
     setErrorMessage(null);
@@ -1126,6 +1159,8 @@ function ChatWorkspace() {
         onSelectChat={handleSelectChat}
         onNewChat={handleNewChat}
         onDeleteChat={handleDeleteChat}
+        onClearAllChats={handleClearAllChats}
+        isClearingHistory={isClearingHistory}
         onOpenMemoryModal={() => setIsMemoryModalOpen(true)}
         isOpen={isSidebarOpen}
         onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
