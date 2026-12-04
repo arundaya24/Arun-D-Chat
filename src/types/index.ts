@@ -17,6 +17,11 @@ export interface ChatSession {
   updated_at: string;
 }
 
+export interface ChatSearchResult {
+  chat: ChatSession;
+  snippet: string | null;
+}
+
 export type Conversation = ChatSession;
 
 export interface MemoryItem {
