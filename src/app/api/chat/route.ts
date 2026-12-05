@@ -430,12 +430,24 @@ async function primeStream(
   parentSignal: AbortSignal,
   onFinish: Parameters<typeof streamText>[0]["onFinish"]
 ): Promise<PrimedStream> {
+  if (parentSignal.aborted) {
+    throw parentSignal.reason instanceof Error
+      ? parentSignal.reason
+      : new Error("AI provider response aborted.");
+  }
+
   const apiKey = getProviderKey(settings, model.provider);
   if (!apiKey) {
     throw new Error(`API key provider ${model.provider} belum tersedia.`);
   }
 
   for (let attempt = 1; attempt <= MAX_PROVIDER_ATTEMPTS; attempt += 1) {
+    if (parentSignal.aborted) {
+      throw parentSignal.reason instanceof Error
+        ? parentSignal.reason
+        : new Error("AI provider response aborted.");
+    }
+
     const abortControl = createStreamAbortControl(parentSignal);
     try {
       const result = await streamText({
