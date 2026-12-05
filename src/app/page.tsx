@@ -17,13 +17,19 @@ import type {
   AccentColor,
   AIModelOption,
   AIProviderStatus,
+  AIResponseMode,
   ChatModelPreference,
   ChatSession,
   ContextUsage,
 } from "@/types";
+import { DEFAULT_AI_RESPONSE_MODE } from "@/types";
 import { getClientSystemContext } from "@/lib/client-context";
 import { generateFastTitle } from "@/lib/utils";
 import { MAX_PERSONALITY_INSTRUCTIONS_LENGTH } from "@/lib/ai/personality";
+import {
+  AI_RESPONSE_MODE_STORAGE_KEY,
+  isAIResponseMode,
+} from "@/lib/ai/response-mode";
 import { shouldSearchWeb } from "@/lib/web/search-common";
 import {
   ChatImageAttachment,
@@ -178,6 +184,9 @@ function ChatWorkspace() {
   const [providerStatuses, setProviderStatuses] = useState<AIProviderStatus[]>([]);
   const [defaultModelId, setDefaultModelId] = useState<string | null>(null);
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
+  const [responseMode, setResponseMode] = useState<AIResponseMode>(
+    DEFAULT_AI_RESPONSE_MODE
+  );
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
   const [isSearchingWeb, setIsSearchingWeb] = useState(false);
@@ -337,6 +346,9 @@ function ChatWorkspace() {
     const storedDisplayName = localStorage.getItem("arun_display_name")?.trim();
     const storedPersonality =
       localStorage.getItem(PERSONALITY_STORAGE_KEY) || "";
+    const storedResponseMode = localStorage.getItem(
+      AI_RESPONSE_MODE_STORAGE_KEY
+    );
     const initialAccent: AccentColor =
       storedAccent === "red" ||
       storedAccent === "yellow" ||
@@ -345,6 +357,9 @@ function ChatWorkspace() {
         ? storedAccent
         : "green";
     if (storedDisplayName) setDisplayName(storedDisplayName);
+    if (isAIResponseMode(storedResponseMode)) {
+      setResponseMode(storedResponseMode);
+    }
     const initialTheme =
       storedTheme ||
       (window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -361,6 +376,15 @@ function ChatWorkspace() {
     document.documentElement.dataset.accent = initialAccent;
     document.documentElement.classList.remove("dark", "light");
     document.documentElement.classList.add(initialTheme);
+  }, []);
+
+  const handleResponseModeChange = useCallback((nextMode: AIResponseMode) => {
+    setResponseMode(nextMode);
+    try {
+      localStorage.setItem(AI_RESPONSE_MODE_STORAGE_KEY, nextMode);
+    } catch (error) {
+      console.error("Gagal menyimpan mode respons AI:", error);
+    }
   }, []);
 
   const handleToggleTheme = () => {
@@ -553,6 +577,7 @@ function ChatWorkspace() {
       userId: "user_default_01",
       modelId: selectedModelId,
       personalityInstructions,
+      responseMode,
     },
     onResponse: (response) => {
       const requestModelId = activeRequestModelIdRef.current;
@@ -1122,6 +1147,7 @@ function ChatWorkspace() {
               modelId: selectedModelIdRef.current,
               clientContext,
               personalityInstructions,
+              responseMode,
               ...(currentAttachments.length > 0
                 ? { attachments: currentAttachments }
                 : {}),
@@ -1150,6 +1176,7 @@ function ChatWorkspace() {
           modelId: selectedModelIdRef.current,
           clientContext,
           personalityInstructions,
+          responseMode,
           ...(currentAttachments.length > 0
             ? { attachments: currentAttachments }
             : {}),
@@ -1211,6 +1238,7 @@ function ChatWorkspace() {
               modelId: selectedModelIdRef.current,
               clientContext,
               personalityInstructions,
+              responseMode,
               ...(currentAttachments.length > 0
                 ? { attachments: currentAttachments }
                 : {}),
@@ -1244,6 +1272,7 @@ function ChatWorkspace() {
     pendingAttachments,
     pendingDocuments,
     personalityInstructions,
+    responseMode,
     setActiveChatId,
     setChats,
     setContextUsage,
@@ -1270,6 +1299,7 @@ function ChatWorkspace() {
         modelId: selectedModelIdRef.current,
         clientContext: getClientSystemContext(),
         personalityInstructions,
+        responseMode,
       },
     });
   }, [
@@ -1277,6 +1307,7 @@ function ChatWorkspace() {
     isLoading,
     messages,
     personalityInstructions,
+    responseMode,
     reload,
     setContextUsage,
   ]);
@@ -1340,6 +1371,7 @@ function ChatWorkspace() {
           clientContext: getClientSystemContext(),
           editedMessage: true,
           personalityInstructions,
+          responseMode,
         },
       });
     } catch (error) {
@@ -1354,6 +1386,7 @@ function ChatWorkspace() {
     isMessagesLoading,
     messages,
     personalityInstructions,
+    responseMode,
     reload,
     selectedModelId,
     setContextUsage,
@@ -1674,6 +1707,8 @@ function ChatWorkspace() {
               providerStatuses={providerStatuses}
               selectedModelId={selectedModelId}
               onModelChange={handleModelChange}
+              responseMode={responseMode}
+              onResponseModeChange={handleResponseModeChange}
               contextUsage={contextUsage}
               modelNotice={modelNotice}
               attachments={pendingAttachments}

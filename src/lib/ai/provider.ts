@@ -2,10 +2,83 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { embed } from "ai";
-import { AIModelOption } from "@/types";
+import type { AIModelOption, AIResponseMode } from "@/types";
 import { getProviderKey, loadAISettings } from "@/lib/ai/settings";
 
-export function createChatModel(model: AIModelOption, apiKey: string) {
+type ReasoningEffort = "low" | "medium" | "high";
+const OPENAI_REASONING_EFFORT_BY_MODE: Record<
+  AIResponseMode,
+  ReasoningEffort
+> = {
+  fast: "low",
+  balanced: "medium",
+  deep: "high",
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function getOpenAIReasoningEffort(
+  model: AIModelOption,
+  responseMode?: AIResponseMode
+): ReasoningEffort | null {
+  if (
+    model.provider !== "openai" ||
+    !responseMode ||
+    !/^(?:o[1-9](?:-|$)|gpt-[5-9](?:[.-]|$))/i.test(model.id)
+  ) {
+    return null;
+  }
+
+  return OPENAI_REASONING_EFFORT_BY_MODE[responseMode];
+}
+
+function createOpenAIReasoningFetch(
+  effort: ReasoningEffort
+): typeof fetch {
+  return async (input, init) => {
+    const requestUrl =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    if (!requestUrl.includes("/chat/completions")) {
+      return fetch(input, init);
+    }
+    if (typeof init?.body !== "string") {
+      console.warn(
+        "OpenAI reasoning effort skipped because the request body is not serialized JSON."
+      );
+      return fetch(input, init);
+    }
+
+    const parsedBody: unknown = JSON.parse(init.body);
+    if (!isRecord(parsedBody)) {
+      throw new Error("OpenAI chat request body must be a JSON object.");
+    }
+    const requestBody: Record<string, unknown> = {
+      ...parsedBody,
+      reasoning_effort: effort,
+    };
+    if (typeof requestBody.max_tokens === "number") {
+      requestBody.max_completion_tokens = requestBody.max_tokens;
+      delete requestBody.max_tokens;
+    }
+
+    return fetch(input, {
+      ...init,
+      body: JSON.stringify(requestBody),
+    });
+  };
+}
+
+export function createChatModel(
+  model: AIModelOption,
+  apiKey: string,
+  responseMode?: AIResponseMode
+) {
   switch (model.provider) {
     case "google":
       return createGoogleGenerativeAI({ apiKey })(model.id);
@@ -25,8 +98,15 @@ export function createChatModel(model: AIModelOption, apiKey: string) {
           "X-Title": "Arun-D'Chat",
         },
       })(model.id);
-    case "openai":
-      return createOpenAI({ apiKey })(model.id);
+    case "openai": {
+      const reasoningEffort = getOpenAIReasoningEffort(model, responseMode);
+      return createOpenAI({
+        apiKey,
+        ...(reasoningEffort
+          ? { fetch: createOpenAIReasoningFetch(reasoningEffort) }
+          : {}),
+      })(model.id);
+    }
     default: {
       const unsupportedProvider: never = model.provider;
       throw new Error(`Unsupported AI provider: ${unsupportedProvider}`);

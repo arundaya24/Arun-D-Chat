@@ -40,6 +40,14 @@ export type AIProvider =
   | "groq"
   | "openrouter";
 
+export type AIResponseMode = "fast" | "balanced" | "deep";
+export const AI_RESPONSE_MODES: readonly AIResponseMode[] = [
+  "fast",
+  "balanced",
+  "deep",
+];
+export const DEFAULT_AI_RESPONSE_MODE: AIResponseMode = "balanced";
+
 export type ModelTier = "free" | "paid";
 export type ModelLifecycleStatus =
   | "active"

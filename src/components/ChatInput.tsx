@@ -34,8 +34,10 @@ import {
   AIModelOption,
   AIProvider,
   AIProviderStatus,
+  AIResponseMode,
   ContextUsage,
 } from "@/types";
+import { isAIResponseMode } from "@/lib/ai/response-mode";
 import { useLanguage } from "./LanguageProvider";
 
 interface ChatInputProps {
@@ -50,6 +52,8 @@ interface ChatInputProps {
   providerStatuses: AIProviderStatus[];
   selectedModelId: string | null;
   onModelChange: (modelId: string) => void;
+  responseMode: AIResponseMode;
+  onResponseModeChange: (mode: AIResponseMode) => void;
   contextUsage: ContextUsage | null;
   modelNotice: string | null;
   attachments: ChatImageAttachment[];
@@ -84,6 +88,8 @@ export function ChatInput({
   providerStatuses,
   selectedModelId,
   onModelChange,
+  responseMode,
+  onResponseModeChange,
   contextUsage,
   modelNotice,
   attachments,
@@ -637,6 +643,25 @@ export function ChatInput({
                 </div>
               )}
             </div>
+            <label
+              className="composer-response-mode"
+              title={t("responseModeHint")}
+            >
+              <span>{t("responseMode")}</span>
+              <select
+                aria-label={t("responseMode")}
+                value={responseMode}
+                onChange={(event) => {
+                  if (isAIResponseMode(event.target.value)) {
+                    onResponseModeChange(event.target.value);
+                  }
+                }}
+              >
+                <option value="fast">{t("responseModeFast")}</option>
+                <option value="balanced">{t("responseModeBalanced")}</option>
+                <option value="deep">{t("responseModeDeep")}</option>
+              </select>
+            </label>
           </div>
 
           <span className="composer-keyboard-hint">{t("newLineHint")}</span>

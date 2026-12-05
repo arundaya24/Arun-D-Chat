@@ -36,8 +36,13 @@ import {
   saveConversationModelPreference,
 } from "@/lib/chat/database";
 import { safeSliceUnicode, sanitizeUnicode, generateFastTitle } from "@/lib/utils";
-import { AIModelOption } from "@/types";
+import type { AIModelOption, AIResponseMode } from "@/types";
 import { MAX_PERSONALITY_INSTRUCTIONS_LENGTH } from "@/lib/ai/personality";
+import {
+  getResponseModeInstruction,
+  getResponseModeMaxTokens,
+  normalizeAIResponseMode,
+} from "@/lib/ai/response-mode";
 import {
   appendImageAttachments,
   ChatImageAttachment,
@@ -429,6 +434,7 @@ async function primeStream(
   system: string,
   messages: CoreMessage[],
   parentSignal: AbortSignal,
+  responseMode: AIResponseMode,
   onFinish: Parameters<typeof streamText>[0]["onFinish"]
 ): Promise<PrimedStream> {
   if (parentSignal.aborted) {
@@ -452,9 +458,10 @@ async function primeStream(
     const abortControl = createStreamAbortControl(parentSignal);
     try {
       const result = await streamText({
-        model: createChatModel(model, apiKey),
-        system,
+        model: createChatModel(model, apiKey, responseMode),
+        system: `${system}\n\n${getResponseModeInstruction(responseMode)}`,
         messages,
+        maxTokens: getResponseModeMaxTokens(model, responseMode),
         abortSignal: abortControl.signal,
         onFinish,
       });
@@ -682,7 +689,9 @@ export async function POST(req: Request) {
       editedMessage = false,
       modelId: requestedModelId,
       personalityInstructions: rawPersonalityInstructions,
+      responseMode: rawResponseMode,
     } = body;
+    const responseMode = normalizeAIResponseMode(rawResponseMode);
 
     if (
       rawPersonalityInstructions !== undefined &&
@@ -1332,6 +1341,7 @@ export async function POST(req: Request) {
         systemPrompt,
         modelMessages,
         req.signal,
+        responseMode,
         finishForModel(activeModel)
       );
     } catch (primaryError) {
@@ -1357,6 +1367,7 @@ export async function POST(req: Request) {
             systemPrompt,
             modelMessages,
             req.signal,
+            responseMode,
             finishForModel(backupModel)
           );
           fallbackFrom = selectedModel.id;

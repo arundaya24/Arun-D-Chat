@@ -1193,6 +1193,31 @@ input:focus-visible {
   gap: 8px;
 }
 
+.composer-response-mode {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.composer-response-mode > span {
+  white-space: nowrap;
+}
+
+.composer-response-mode select {
+  width: 150px;
+  max-width: min(174px, 42vw);
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 11px;
+}
+
 .composer-attach-button {
   display: inline-flex;
   width: 32px;
