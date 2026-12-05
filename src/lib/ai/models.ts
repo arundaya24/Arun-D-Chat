@@ -76,7 +76,7 @@ const GOOGLE_FREE_TIER_MODELS = new Set([
   "gemini-4-hydrogen",
 ]);
 const GOOGLE_NON_CHAT_MODEL_PATTERN =
-  /(?:tts|transcrib|speech|audio|image|video|music|banana|computer[\s-]*use|robotics|omni|live|research|lyria|imagen|deprecated|retired)/i;
+  /(?:tts|transcrib|speech|audio|image|video|music|banana|computer[\s-]*use|robotics|omni|live|research|lyria|imagen)/i;
 const MODEL_CACHE_TTL_MS = 60 * 1000;
 const LIFECYCLE_DOCUMENT_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const PROVIDER_LIFECYCLE_DOCUMENTS: Partial<Record<AIProvider, string>> = {
@@ -255,8 +255,9 @@ function parseLifecycleDocument(
     let header: string[] | null = null;
     let inKimiDeprecatedSection = false;
     for (const line of tableLines) {
-      if (/^#{1,4}\s+/.test(line)) {
-        inKimiDeprecatedSection = /^#{1,4}\s+deprecated models\b/i.test(line);
+      if (/^#{1,6}\s+/.test(line)) {
+        header = null;
+        inKimiDeprecatedSection = /^#{1,6}\s+deprecated models\b/i.test(line);
       }
       if (!line.trim().startsWith("|")) continue;
       const cells = line
@@ -301,7 +302,7 @@ function parseLifecycleDocument(
         : null;
       const explicitStatus =
         statusIndex >= 0 ? cells[statusIndex].toLowerCase() : "";
-      const status: ModelLifecycleStatus =
+      const status: ModelLifecycleStatus | null =
         /\bretired|shutdown\b/.test(explicitStatus)
           ? "retired"
           : /\bdeprecated\b/.test(explicitStatus) ||
@@ -309,10 +310,10 @@ function parseLifecycleDocument(
             ? "deprecated"
             : /\bactive\b/.test(explicitStatus)
               ? "active"
-              : lifecycleStatusFromDate(
-                  Number.isFinite(parsedDate) ? date : null
-                );
-      if (status === "active") continue;
+              : Number.isFinite(parsedDate)
+                ? lifecycleStatusFromDate(date)
+                : null;
+      if (!status || status === "active") continue;
       add(
         cells[modelIndex],
         status,
@@ -614,13 +615,6 @@ async function getOpenAIModels(
         return null;
       }
       const model = metadata.get(id);
-      if (
-        model &&
-        (!model.architecture.input_modalities.includes("text") ||
-          !model.architecture.output_modalities.includes("text"))
-      ) {
-        return null;
-      }
       const capabilities = ["text", "streaming"];
       const shutdownDate = asString(entry.shutdown_date);
       const hasShutdownDate = Number.isFinite(Date.parse(shutdownDate));
