@@ -2,7 +2,7 @@
 
 Aplikasi web AI Chatbot full-stack berbasis Next.js 14 App Router dan TypeScript. Proyek ini dibangun dengan dukungan streaming teks real-time melalui Vercel AI SDK, penataan tata letak pesan dua arah (user di kanan, AI di kiri), serta sistem memori jangka panjang otomatis menggunakan database vektor (Supabase pgvector).
 
-Arsitektur model chat mendukung Google Gemini, OpenAI, Anthropic Claude, Groq, OpenRouter, dan Kimi. Daftar model aktif diambil dari API katalog resmi masing-masing provider; key tetap berada di backend.
+Arsitektur model chat mendukung Google Gemini, OpenAI, Anthropic Claude, Groq, OpenRouter, dan Cohere. Daftar model aktif diambil dari API katalog resmi masing-masing provider; key tetap berada di backend.
 
 ---
 
@@ -12,7 +12,7 @@ Arsitektur model chat mendukung Google Gemini, OpenAI, Anthropic Claude, Groq, O
 - **Bahasa**: TypeScript 5
 - **Styling**: Tailwind CSS
 - **Ikon**: Lucide React
-- **AI Integration**: Vercel AI SDK (`ai`, provider Google/OpenAI/Anthropic, endpoint OpenAI-compatible Groq/OpenRouter)
+- **AI Integration**: Vercel AI SDK (`ai`, provider Google/OpenAI/Anthropic/Cohere, endpoint OpenAI-compatible Groq/OpenRouter)
 - **Database & Vektor**: Supabase (PostgreSQL + pgvector)
 - **Markdown & Syntax Highlighting**: React Markdown, Remark GFM, Rehype Highlight (dimuat secara dinamis di sisi klien)
 

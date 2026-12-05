@@ -39,7 +39,7 @@ export type AIProvider =
   | "anthropic"
   | "groq"
   | "openrouter"
-  | "kimi";
+  | "cohere";
 
 export type ModelTier = "free" | "paid";
 export type ModelLifecycleStatus =

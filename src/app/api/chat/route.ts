@@ -943,7 +943,11 @@ export async function POST(req: Request) {
     const requestedModel = requestedId
       ? catalog.models.find((model) => model.id === requestedId)
       : null;
-    if (requestedId && !requestedModel) {
+    const isRemovedKimiPreference =
+      Boolean(requestedId && /^(?:kimi|moonshot)(?:[-.]|$)/i.test(requestedId)) &&
+      (requestedId === conversationPreference?.modelId ||
+        requestedId === settings.defaultModelId);
+    if (requestedId && !requestedModel && !isRemovedKimiPreference) {
       const lifecycle = await findOfficialModelLifecycle(requestedId, settings);
       if (lifecycle?.status === "retired") {
         const replacement = lifecycle.replacementModelId

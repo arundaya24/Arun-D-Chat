@@ -1733,7 +1733,7 @@ html.light .composer-document-icon.is-pptx {
 .provider-anthropic { color: #d97757; }
 .provider-groq { color: #f55036; }
 .provider-openrouter { color: #7c6cf2; }
-.provider-kimi { color: #0ea5e9; }
+.provider-cohere { color: #39594d; }
 
 .model-option {
   display: flex;

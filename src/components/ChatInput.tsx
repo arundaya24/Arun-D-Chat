@@ -68,7 +68,7 @@ const providerNames: Record<AIProvider, string> = {
   anthropic: "Anthropic",
   groq: "Groq",
   openrouter: "OpenRouter",
-  kimi: "Kimi",
+  cohere: "Cohere",
 };
 
 const HIDDEN_PROVIDERS = new Set<AIProvider>(["openai", "anthropic"]);

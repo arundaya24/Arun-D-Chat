@@ -1,4 +1,5 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
+import { createCohere } from "@ai-sdk/cohere";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { embed } from "ai";
@@ -25,11 +26,8 @@ export function createChatModel(model: AIModelOption, apiKey: string) {
           "X-Title": "Arun-D'Chat",
         },
       })(model.id);
-    case "kimi":
-      return createOpenAI({
-        apiKey,
-        baseURL: process.env.KIMI_BASE_URL?.trim() || "https://api.moonshot.ai/v1",
-      })(model.id);
+    case "cohere":
+      return createCohere({ apiKey })(model.id);
     case "openai":
       return createOpenAI({ apiKey })(model.id);
     default: {
