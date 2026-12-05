@@ -4,6 +4,7 @@ import { AI_PROVIDERS, loadAISettings, saveAISettings, verifyAISettingsPassword,
 import {
   getAIModelCatalog,
   getDefaultModelOption,
+  isAIModelSelectable,
   testProviderConnection,
   VISIBLE_AI_PROVIDERS,
 } from "@/lib/ai/models";
@@ -70,7 +71,8 @@ export async function GET(request: Request) {
     const settings = await loadAISettings();
     const catalog = await getAIModelCatalog(settings);
     const visibleModels = catalog.models.filter((model) =>
-      VISIBLE_AI_PROVIDERS.includes(model.provider)
+      VISIBLE_AI_PROVIDERS.includes(model.provider) &&
+      isAIModelSelectable(model)
     );
     return NextResponse.json(
       { settings: sanitizeSettings(settings, visibleModels), models: visibleModels },
@@ -153,7 +155,7 @@ export async function PATCH(request: Request) {
       const selectedModel = catalog.models.find(
         (model) => model.id === body.defaultModelId
       );
-      if (!selectedModel) {
+      if (!selectedModel || !isAIModelSelectable(selectedModel)) {
         return NextResponse.json(
           { error: "Model tidak aktif atau provider belum terhubung." },
           { status: 400 }

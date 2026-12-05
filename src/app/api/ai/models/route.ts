@@ -35,7 +35,11 @@ export async function GET(request: Request) {
       provider,
       configured: Boolean(getProviderKey(settings, provider)),
       modelCount: visibleModels.filter(
-        (model) => model.provider === provider
+        (model) =>
+          model.provider === provider &&
+          model.availability === "active" &&
+          model.lifecycleStatus !== "retired" &&
+          model.lifecycleStatus !== "unknown"
       ).length,
     }));
 
@@ -44,6 +48,7 @@ export async function GET(request: Request) {
         models: visibleModels,
         providers,
         errors: catalog.errors,
+        diagnostics: catalog.diagnostics,
         defaultModelId: defaultModel?.id || null,
         fallbackEnabled: settings.fallbackEnabled,
       },

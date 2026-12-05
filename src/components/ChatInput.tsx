@@ -228,13 +228,29 @@ export function ChatInput({
 
   const renderModelOption = (model: AIModelOption) => {
     const isSelected = model.id === selectedModelId;
+    const lifecycleStatus = model.lifecycleStatus || "active";
+    const isSelectable =
+      model.availability === "active" &&
+      lifecycleStatus !== "retired" &&
+      lifecycleStatus !== "unknown";
+    const lifecycleLabel =
+      model.availability === "temporarily-unavailable"
+        ? t("modelTemporarilyUnavailable")
+        : lifecycleStatus === "deprecated"
+          ? t("modelDeprecated")
+          : lifecycleStatus === "retired"
+            ? t("modelRetired")
+            : lifecycleStatus === "unknown" || model.availability === "unknown"
+              ? t("modelStatusUnknown")
+              : null;
     return (
       <button
         type="button"
         role="option"
         aria-selected={isSelected}
+        disabled={!isSelectable}
         key={`${model.provider}:${model.id}`}
-        className="model-option"
+        className={`model-option${!isSelectable ? " is-unavailable" : ""}`}
         onClick={() => {
           onModelChange(model.id);
           setIsModelMenuOpen(false);
@@ -247,6 +263,17 @@ export function ChatInput({
           <small>
             {model.contextLimit.toLocaleString()} {t("contextTokens")}
           </small>
+          {lifecycleLabel && (
+            <small className="model-lifecycle-label">
+              {lifecycleLabel}
+              {model.replacementModelId
+                ? ` · ${t("modelReplacement")}: ${model.replacementModelId}`
+                : ""}
+              {model.retiresAt
+                ? ` · ${new Date(model.retiresAt).toLocaleDateString()}`
+                : ""}
+            </small>
+          )}
         </span>
         <span
           className={`model-tier is-${model.tier}`}

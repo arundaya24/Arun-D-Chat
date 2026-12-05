@@ -62,6 +62,11 @@ const translations = {
     modelFreeHint:
       "Tier gratis tersedia untuk model ini; kuota dan biaya dapat berbeda menurut akun/provider.",
     modelPaid: "Paid",
+    modelDeprecated: "Deprecated",
+    modelRetired: "Retired",
+    modelTemporarilyUnavailable: "Sementara tidak tersedia",
+    modelStatusUnknown: "Status belum terverifikasi",
+    modelReplacement: "Pengganti yang direkomendasikan",
     contextRemaining: "Sisa konteks",
     contextUnused: "Kapasitas penuh",
     contextTokens: "token",
@@ -331,6 +336,11 @@ const translations = {
     modelFreeHint:
       "A free tier is available for this model; quotas and billing vary by provider account.",
     modelPaid: "Paid",
+    modelDeprecated: "Deprecated",
+    modelRetired: "Retired",
+    modelTemporarilyUnavailable: "Temporarily unavailable",
+    modelStatusUnknown: "Status unverified",
+    modelReplacement: "Recommended replacement",
     contextRemaining: "Context remaining",
     contextUnused: "Full capacity",
     contextTokens: "tokens",

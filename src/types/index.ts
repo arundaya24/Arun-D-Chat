@@ -42,6 +42,15 @@ export type AIProvider =
   | "kimi";
 
 export type ModelTier = "free" | "paid";
+export type ModelLifecycleStatus =
+  | "active"
+  | "deprecated"
+  | "retired"
+  | "unknown";
+export type ModelAvailability =
+  | "active"
+  | "temporarily-unavailable"
+  | "unknown";
 
 export interface AIModelOption {
   id: string;
@@ -50,8 +59,13 @@ export interface AIModelOption {
   contextLimit: number;
   outputLimit: number;
   capabilities: string[];
-  availability: "active";
+  availability: ModelAvailability;
   tier: ModelTier;
+  lifecycleStatus?: ModelLifecycleStatus;
+  lifecycleSource?: string;
+  lifecycleCheckedAt?: string;
+  replacementModelId?: string;
+  retiresAt?: string | null;
 }
 
 export interface AIProviderStatus {

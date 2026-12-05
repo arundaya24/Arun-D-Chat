@@ -1756,6 +1756,17 @@ html.light .composer-document-icon.is-pptx {
   background: var(--color-surface-hover);
 }
 
+.model-option:disabled,
+.model-option.is-unavailable {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.model-option:disabled:hover {
+  border-color: transparent;
+  background: transparent;
+}
+
 .model-option-copy {
   display: flex;
   min-width: 0;
@@ -1775,6 +1786,11 @@ html.light .composer-document-icon.is-pptx {
   color: var(--color-subtle);
   font-family: var(--font-mono);
   font-size: 9px;
+}
+
+.model-option-copy .model-lifecycle-label {
+  color: #b7791f;
+  font-family: inherit;
 }
 
 .model-tier {

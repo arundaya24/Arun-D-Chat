@@ -418,7 +418,13 @@ export function AISettingsModal({
                   <optgroup key={provider} label={providerNames[provider]}>
                     {options.map((model) => (
                       <option key={model.id} value={model.id}>
-                        {model.displayName}
+                        {model.lifecycleStatus === "deprecated"
+                          ? `${model.displayName} · ${t("modelDeprecated")}${
+                              model.replacementModelId
+                                ? ` → ${model.replacementModelId}`
+                                : ""
+                            }`
+                          : model.displayName}
                       </option>
                     ))}
                   </optgroup>
