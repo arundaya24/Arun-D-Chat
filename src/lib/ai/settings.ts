@@ -20,7 +20,6 @@ export const AI_PROVIDERS: AIProvider[] = [
   "anthropic",
   "groq",
   "openrouter",
-  "cohere",
 ];
 
 const EMPTY_SETTINGS: StoredAISettings = {
@@ -197,7 +196,6 @@ export function getProviderKey(
     anthropic: process.env.ANTHROPIC_API_KEY,
     groq: process.env.GROQ_API_KEY,
     openrouter: process.env.OPENROUTER_API_KEY,
-    cohere: process.env.COHERE_API_KEY,
   };
   const environmentKey = environmentKeys[provider]?.trim();
   return environmentKey || null;

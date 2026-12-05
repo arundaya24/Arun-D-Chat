@@ -28,7 +28,6 @@ const providerNames: Record<AIProvider, string> = {
   anthropic: "Anthropic Claude",
   groq: "Groq",
   openrouter: "OpenRouter",
-  cohere: "Cohere",
 };
 
 const HIDDEN_PROVIDERS = new Set<AIProvider>(["openai", "anthropic"]);
@@ -36,7 +35,6 @@ const HIDDEN_PROVIDERS = new Set<AIProvider>(["openai", "anthropic"]);
 const editableProviders: AIProvider[] = [
   "groq",
   "openrouter",
-  "cohere",
 ];
 
 export function AISettingsModal({

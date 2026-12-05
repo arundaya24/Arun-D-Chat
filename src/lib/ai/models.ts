@@ -55,14 +55,12 @@ export const AI_MODEL_PROVIDERS: AIProvider[] = [
   "anthropic",
   "groq",
   "openrouter",
-  "cohere",
 ];
 
 export const VISIBLE_AI_PROVIDERS: AIProvider[] = [
   "google",
   "groq",
   "openrouter",
-  "cohere",
 ];
 const GOOGLE_FREE_TIER_MODELS = new Set([
   "gemini-2.5-flash",
@@ -85,7 +83,6 @@ const PROVIDER_LIFECYCLE_DOCUMENTS: Partial<Record<AIProvider, string>> = {
   anthropic:
     "https://platform.claude.com/docs/en/about-claude/model-deprecations.md",
   groq: "https://console.groq.com/docs/deprecations.md",
-  cohere: "https://docs.cohere.com/docs/models.md",
 };
 
 declare global {
@@ -788,70 +785,6 @@ async function getOpenRouterModels(): Promise<AIModelOption[]> {
     .slice(0, 250);
 }
 
-async function getCohereModels(apiKey: string): Promise<AIModelOption[]> {
-  const entries: Record<string, unknown>[] = [];
-  let pageToken = "";
-  for (let page = 0; page < 10; page += 1) {
-    const query = new URLSearchParams({
-      endpoint: "chat",
-      page_size: "1000",
-    });
-    if (pageToken) query.set("page_token", pageToken);
-    const json = await fetchJSON(
-      `https://api.cohere.com/v1/models?${query}`,
-      { Authorization: `Bearer ${apiKey}` }
-    );
-    if (!isRecord(json) || !Array.isArray(json.models)) {
-      throw new Error("Cohere returned an invalid model catalog.");
-    }
-    entries.push(
-      ...arrayFrom(json.models).filter(
-        (entry): entry is Record<string, unknown> => isRecord(entry)
-      )
-    );
-    pageToken = asString(json.next_page_token);
-    if (!pageToken) break;
-  }
-
-  return entries
-    .map((entry) => {
-      const id = asString(entry.name);
-      const endpoints = arrayFrom(entry.endpoints);
-      if (!id || (endpoints.length > 0 && !endpoints.includes("chat"))) {
-        return null;
-      }
-
-      const capabilities = ["text", "streaming"];
-      const features = arrayFrom(entry.features);
-      if (
-        features.some(
-          (feature) =>
-            typeof feature === "string" &&
-            /(?:vision|image)/i.test(feature)
-        ) ||
-        /vision/i.test(id)
-      ) {
-        capabilities.push("vision");
-      }
-
-      const deprecated = entry.is_deprecated === true;
-      return createOption(
-        id,
-        asString(entry.display_name) || id,
-        "cohere",
-        asNumber(entry.context_length) || 131072,
-        asNumber(entry.max_output_tokens) || 4096,
-        "paid",
-        capabilities,
-        {
-          status: deprecated ? "deprecated" : "active",
-          source: "https://api.cohere.com/v1/models?endpoint=chat",
-        }
-      );
-    })
-    .filter((entry): entry is AIModelOption => entry !== null);
-}
-
 async function getProviderModels(
   provider: AIProvider,
   apiKey: string
@@ -874,8 +807,6 @@ async function getProviderModels(
     models = await getAnthropicModels(apiKey);
   } else if (provider === "groq") {
     models = await getGroqModels(apiKey);
-  } else if (provider === "cohere") {
-    models = await getCohereModels(apiKey);
   } else {
     models = await getOpenRouterModels();
   }
