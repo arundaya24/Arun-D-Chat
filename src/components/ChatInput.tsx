@@ -6,6 +6,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Brain,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -37,7 +38,6 @@ import {
   AIResponseMode,
   ContextUsage,
 } from "@/types";
-import { isAIResponseMode } from "@/lib/ai/response-mode";
 import { useLanguage } from "./LanguageProvider";
 
 interface ChatInputProps {
@@ -75,6 +75,23 @@ const providerNames: Record<AIProvider, string> = {
 };
 
 const HIDDEN_PROVIDERS = new Set<AIProvider>(["openai", "anthropic"]);
+const RESPONSE_MODE_OPTIONS = [
+  {
+    value: "fast",
+    labelKey: "responseModeFast",
+    descriptionKey: "responseModeFastDescription",
+  },
+  {
+    value: "balanced",
+    labelKey: "responseModeBalanced",
+    descriptionKey: "responseModeBalancedDescription",
+  },
+  {
+    value: "deep",
+    labelKey: "responseModeDeep",
+    descriptionKey: "responseModeDeepDescription",
+  },
+] as const;
 
 export function ChatInput({
   input,
@@ -105,9 +122,11 @@ export function ChatInput({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const selectorRef = useRef<HTMLDivElement>(null);
+  const responseModeSelectorRef = useRef<HTMLDivElement>(null);
   const dragDepthRef = useRef(0);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
+  const [isResponseModeMenuOpen, setIsResponseModeMenuOpen] = useState(false);
   const [selectedProvider, setSelectedProvider] = useState<AIProvider | null>(
     null
   );
@@ -138,19 +157,31 @@ export function ChatInput({
   );
 
   useEffect(() => {
-    if (!isModelMenuOpen) return;
+    if (!isModelMenuOpen && !isResponseModeMenuOpen) return;
     const handlePointerDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Node)) return;
       if (
-        event.target instanceof Node &&
+        isModelMenuOpen &&
         !selectorRef.current?.contains(event.target)
       ) {
         setIsModelMenuOpen(false);
         setSelectedProvider(null);
         setModelSearch("");
       }
+      if (
+        isResponseModeMenuOpen &&
+        !responseModeSelectorRef.current?.contains(event.target)
+      ) {
+        setIsResponseModeMenuOpen(false);
+      }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (isResponseModeMenuOpen) {
+        setIsResponseModeMenuOpen(false);
+        return;
+      }
+      if (!isModelMenuOpen) return;
       if (selectedProvider) {
         setSelectedProvider(null);
         setModelSearch("");
@@ -164,7 +195,7 @@ export function ChatInput({
       document.removeEventListener("pointerdown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isModelMenuOpen, selectedProvider]);
+  }, [isModelMenuOpen, isResponseModeMenuOpen, selectedProvider]);
 
   useEffect(() => {
     const frameId = requestAnimationFrame(() => {
@@ -296,6 +327,11 @@ export function ChatInput({
   const paidProviderModels = providerModels.filter(
     (model) => model.tier === "paid"
   );
+  const responseModeShortLabel = {
+    fast: t("responseModeFastShort"),
+    balanced: t("responseModeBalancedShort"),
+    deep: t("responseModeDeepShort"),
+  }[responseMode];
 
   return (
     <div className="chat-input-wrap w-full max-w-3xl mx-auto px-4 pb-4 md:pb-6">
@@ -495,6 +531,7 @@ export function ChatInput({
                 aria-haspopup="dialog"
                 aria-expanded={isModelMenuOpen}
                 onClick={() => {
+                  setIsResponseModeMenuOpen(false);
                   if (isModelMenuOpen) {
                     setIsModelMenuOpen(false);
                     setSelectedProvider(null);
@@ -643,25 +680,78 @@ export function ChatInput({
                 </div>
               )}
             </div>
-            <label
-              className="composer-response-mode"
-              title={t("responseModeHint")}
+            <div
+              className="response-mode-selector"
+              ref={responseModeSelectorRef}
             >
-              <span>{t("responseMode")}</span>
-              <select
-                aria-label={t("responseMode")}
-                value={responseMode}
-                onChange={(event) => {
-                  if (isAIResponseMode(event.target.value)) {
-                    onResponseModeChange(event.target.value);
-                  }
+              <button
+                type="button"
+                className="response-mode-trigger"
+                aria-label={`${t("responseMode")}: ${responseModeShortLabel}`}
+                aria-haspopup="dialog"
+                aria-expanded={isResponseModeMenuOpen}
+                title={t("responseModeHint")}
+                onClick={() => {
+                  const shouldOpen = !isResponseModeMenuOpen;
+                  setIsModelMenuOpen(false);
+                  setSelectedProvider(null);
+                  setModelSearch("");
+                  setIsResponseModeMenuOpen(shouldOpen);
                 }}
               >
-                <option value="fast">{t("responseModeFast")}</option>
-                <option value="balanced">{t("responseModeBalanced")}</option>
-                <option value="deep">{t("responseModeDeep")}</option>
-              </select>
-            </label>
+                <Brain size={14} aria-hidden="true" />
+                <span>{responseModeShortLabel}</span>
+                <ChevronDown size={12} aria-hidden="true" />
+              </button>
+              {isResponseModeMenuOpen && (
+                <div
+                  className="response-mode-menu"
+                  role="dialog"
+                  aria-label={t("responseMode")}
+                >
+                  <div className="response-mode-menu-heading">
+                    <Brain size={16} aria-hidden="true" />
+                    <div>
+                      <strong>{t("responseMode")}</strong>
+                      <small>{t("responseModeHint")}</small>
+                    </div>
+                  </div>
+                  <div
+                    className="response-mode-option-list"
+                    role="listbox"
+                    aria-label={t("responseMode")}
+                  >
+                    {RESPONSE_MODE_OPTIONS.map((option) => {
+                      const isSelected = responseMode === option.value;
+                      return (
+                        <button
+                          type="button"
+                          className={`response-mode-option${isSelected ? " is-selected" : ""}`}
+                          key={option.value}
+                          role="option"
+                          aria-selected={isSelected}
+                          onClick={() => {
+                            onResponseModeChange(option.value);
+                            setIsResponseModeMenuOpen(false);
+                          }}
+                        >
+                          <span className="response-mode-option-icon">
+                            <Sparkles size={14} aria-hidden="true" />
+                          </span>
+                          <span className="response-mode-option-copy">
+                            <strong>{t(option.labelKey)}</strong>
+                            <small>{t(option.descriptionKey)}</small>
+                          </span>
+                          {isSelected && (
+                            <Check size={15} aria-hidden="true" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           <span className="composer-keyboard-hint">{t("newLineHint")}</span>
