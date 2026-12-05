@@ -71,6 +71,8 @@ import { searchWeb } from "@/lib/web/search-provider";
 
 export const maxDuration = 60;
 const STREAM_IDLE_TIMEOUT_MS = 30_000;
+const MAX_PROVIDER_ATTEMPTS = 2;
+const PROVIDER_RETRY_BASE_DELAY_MS = 400;
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -112,12 +114,17 @@ function errorStatus(error: unknown): number | null {
 }
 
 function isRetryableProviderError(error: unknown): boolean {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "name" in error &&
+    (error as { name?: unknown }).name === "AbortError"
+  ) {
+    return false;
+  }
   const status = errorStatus(error);
   if (status !== null) {
     return (
-      status === 401 ||
-      status === 403 ||
-      status === 404 ||
       status === 408 ||
       status === 429 ||
       status >= 500
@@ -250,6 +257,7 @@ type PrimedStream = {
   model: AIModelOption;
   iterator: AsyncIterator<ChatStreamPart>;
   firstPart: ChatStreamPart;
+  abortControl: StreamAbortControl;
 };
 
 interface StreamAbortControl {
@@ -320,6 +328,37 @@ function createStreamAbortControl(parentSignal: AbortSignal): StreamAbortControl
   };
 }
 
+function waitForRetry(delayMs: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new Error("AI provider response aborted.")
+      );
+      return;
+    }
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(
+        signal.reason instanceof Error
+          ? signal.reason
+          : new Error("AI provider response aborted.")
+      );
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      resolve();
+    }, delayMs);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 async function nextStreamPart(
   iterator: AsyncIterator<ChatStreamPart>,
   abortControl: StreamAbortControl
@@ -388,7 +427,7 @@ async function primeStream(
   settings: Awaited<ReturnType<typeof loadAISettings>>,
   system: string,
   messages: CoreMessage[],
-  abortControl: StreamAbortControl,
+  parentSignal: AbortSignal,
   onFinish: Parameters<typeof streamText>[0]["onFinish"]
 ): Promise<PrimedStream> {
   const apiKey = getProviderKey(settings, model.provider);
@@ -396,31 +435,68 @@ async function primeStream(
     throw new Error(`API key provider ${model.provider} belum tersedia.`);
   }
 
-  const result = await streamText({
-    model: createChatModel(model, apiKey),
-    system,
-    messages,
-    abortSignal: abortControl.signal,
-    onFinish,
-  });
-  const iterator = result.fullStream[Symbol.asyncIterator]();
+  for (let attempt = 1; attempt <= MAX_PROVIDER_ATTEMPTS; attempt += 1) {
+    const abortControl = createStreamAbortControl(parentSignal);
+    try {
+      const result = await streamText({
+        model: createChatModel(model, apiKey),
+        system,
+        messages,
+        abortSignal: abortControl.signal,
+        onFinish,
+      });
+      const iterator = result.fullStream[Symbol.asyncIterator]();
 
-  while (true) {
-    const next = await nextStreamPart(iterator, abortControl);
-    if (next.done) {
-      throw new Error("Provider menutup stream tanpa respons.");
-    }
-    if (next.value.type === "error") {
-      throw next.value.error;
-    }
-    if (next.value.type === "text-delta" || next.value.type === "finish") {
-      return {
-        model,
-        iterator,
-        firstPart: next.value,
-      };
+      while (true) {
+        const next = await nextStreamPart(iterator, abortControl);
+        if (next.done) {
+          throw new Error("Provider menutup stream tanpa respons.");
+        }
+        if (next.value.type === "error") {
+          throw next.value.error;
+        }
+        if (next.value.type === "text-delta" || next.value.type === "finish") {
+          return {
+            model,
+            iterator,
+            firstPart: next.value,
+            abortControl,
+          };
+        }
+      }
+    } catch (error) {
+      abortControl.abort(error);
+      abortControl.dispose();
+      if (
+        attempt >= MAX_PROVIDER_ATTEMPTS ||
+        !isRetryableProviderError(error) ||
+        parentSignal.aborted
+      ) {
+        console.error("AI provider request failed.", {
+          provider: model.provider,
+          modelId: model.id,
+          attempt,
+          status: errorStatus(error),
+          aborted: parentSignal.aborted,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
+
+      const delayMs = PROVIDER_RETRY_BASE_DELAY_MS * 2 ** (attempt - 1);
+      console.warn("Retrying transient AI provider failure.", {
+        provider: model.provider,
+        modelId: model.id,
+        attempt,
+        delayMs,
+        status: errorStatus(error),
+        error: error instanceof Error ? error.message : String(error),
+      });
+      await waitForRetry(delayMs, parentSignal);
     }
   }
+
+  throw new Error("AI provider retry loop ended unexpectedly.");
 }
 
 function splitTrailingHighSurrogate(text: string): {
@@ -1166,7 +1242,6 @@ export async function POST(req: Request) {
         ? requestedModelId
         : undefined);
     let primed: PrimedStream | null = null;
-    let activeAbortControl = createStreamAbortControl(req.signal);
 
     try {
       primed = await primeStream(
@@ -1174,11 +1249,10 @@ export async function POST(req: Request) {
         settings,
         systemPrompt,
         modelMessages,
-        activeAbortControl,
+        req.signal,
         finishForModel(activeModel)
       );
     } catch (primaryError) {
-      activeAbortControl.dispose();
       let fallbackError: unknown = primaryError;
       const backupModels =
         settings.fallbackEnabled && isRetryableProviderError(primaryError)
@@ -1193,29 +1267,25 @@ export async function POST(req: Request) {
           : [];
 
       for (const backupModel of backupModels) {
-        const backupAbortControl = createStreamAbortControl(req.signal);
         try {
           const fallbackStream = await primeStream(
             backupModel,
             settings,
             systemPrompt,
             modelMessages,
-            backupAbortControl,
+            req.signal,
             finishForModel(backupModel)
           );
           fallbackFrom = selectedModel.id;
           primed = fallbackStream;
-          activeAbortControl = backupAbortControl;
           break;
         } catch (error) {
-          backupAbortControl.dispose();
           fallbackError = error;
           if (!isRetryableProviderError(error)) break;
         }
       }
 
       if (!primed) {
-        activeAbortControl.dispose();
         const status = errorStatus(fallbackError);
         return NextResponse.json(
           { error: publicProviderError(fallbackError) },
@@ -1229,7 +1299,7 @@ export async function POST(req: Request) {
       knownVerifiedUrls,
       linkVerificationCache,
       buildResponseSuffix,
-      activeAbortControl,
+      primed.abortControl,
       fallbackFrom
     );
   } catch (error) {

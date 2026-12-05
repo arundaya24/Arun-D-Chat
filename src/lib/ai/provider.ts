@@ -6,35 +6,37 @@ import { AIModelOption } from "@/types";
 import { getProviderKey, loadAISettings } from "@/lib/ai/settings";
 
 export function createChatModel(model: AIModelOption, apiKey: string) {
-  if (model.provider === "google") {
-    return createGoogleGenerativeAI({ apiKey })(model.id);
+  switch (model.provider) {
+    case "google":
+      return createGoogleGenerativeAI({ apiKey })(model.id);
+    case "anthropic":
+      return createAnthropic({ apiKey })(model.id);
+    case "groq":
+      return createOpenAI({
+        apiKey,
+        baseURL: "https://api.groq.com/openai/v1",
+      })(model.id);
+    case "openrouter":
+      return createOpenAI({
+        apiKey,
+        baseURL: "https://openrouter.ai/api/v1",
+        headers: {
+          "HTTP-Referer": process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
+          "X-Title": "Arun-D'Chat",
+        },
+      })(model.id);
+    case "kimi":
+      return createOpenAI({
+        apiKey,
+        baseURL: process.env.KIMI_BASE_URL?.trim() || "https://api.moonshot.ai/v1",
+      })(model.id);
+    case "openai":
+      return createOpenAI({ apiKey })(model.id);
+    default: {
+      const unsupportedProvider: never = model.provider;
+      throw new Error(`Unsupported AI provider: ${unsupportedProvider}`);
+    }
   }
-  if (model.provider === "anthropic") {
-    return createAnthropic({ apiKey })(model.id);
-  }
-  if (model.provider === "groq") {
-    return createOpenAI({
-      apiKey,
-      baseURL: "https://api.groq.com/openai/v1",
-    })(model.id);
-  }
-  if (model.provider === "openrouter") {
-    return createOpenAI({
-      apiKey,
-      baseURL: "https://openrouter.ai/api/v1",
-      headers: {
-        "HTTP-Referer": process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
-        "X-Title": "Arun-D'Chat",
-      },
-    })(model.id);
-  }
-  if (model.provider === "kimi") {
-    return createOpenAI({
-      apiKey,
-      baseURL: process.env.KIMI_BASE_URL?.trim() || "https://api.moonshot.ai/v1",
-    })(model.id);
-  }
-  return createOpenAI({ apiKey })(model.id);
 }
 
 export function getEnvironmentEmbeddingProvider():

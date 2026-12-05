@@ -199,6 +199,7 @@ function ChatWorkspace() {
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const activeChatIdRef = useRef<string | null>(null);
   const selectedModelIdRef = useRef<string | null>(null);
+  const activeRequestModelIdRef = useRef<string | null>(null);
   const loadingChatIdRef = useRef<string | null>(null);
   const selectChatAbortControllerRef = useRef<AbortController | null>(null);
   const messagesCacheRef = useRef<Map<string, Message[]>>(new Map());
@@ -550,11 +551,16 @@ function ChatWorkspace() {
       personalityInstructions,
     },
     onResponse: (response) => {
+      const requestModelId = activeRequestModelIdRef.current;
+      if (!requestModelId || requestModelId !== selectedModelIdRef.current) {
+        return;
+      }
       setIsSearchingWeb(false);
       const modelId = response.headers.get("x-arun-model-id");
       const fallbackFrom = response.headers.get("x-arun-fallback-from");
       if (modelId && modelId !== selectedModelIdRef.current) {
         selectedModelIdRef.current = modelId;
+        activeRequestModelIdRef.current = modelId;
         setSelectedModelId(modelId);
       }
       if (fallbackFrom && modelId) {
@@ -569,6 +575,12 @@ function ChatWorkspace() {
       }
     },
     onFinish: () => {
+      if (
+        !activeRequestModelIdRef.current ||
+        activeRequestModelIdRef.current !== selectedModelIdRef.current
+      ) {
+        return;
+      }
       setIsSearchingWeb(false);
       setErrorMessage(null);
       loadMemoryCount();
@@ -606,6 +618,12 @@ function ChatWorkspace() {
       }, 2200);
     },
     onError: (err) => {
+      if (
+        !activeRequestModelIdRef.current ||
+        activeRequestModelIdRef.current !== selectedModelIdRef.current
+      ) {
+        return;
+      }
       setIsSearchingWeb(false);
       console.warn("Kesalahan streaming AI:", err);
       let msg =
@@ -627,6 +645,7 @@ function ChatWorkspace() {
 
   const handleStop = () => {
     setIsSearchingWeb(false);
+    activeRequestModelIdRef.current = null;
     stop();
   };
 
@@ -653,6 +672,7 @@ function ChatWorkspace() {
       setIsSearchingWeb(false);
 
       if (isLoading) {
+        activeRequestModelIdRef.current = null;
         stop();
       }
 
@@ -670,6 +690,7 @@ function ChatWorkspace() {
       setAttachmentStatus(null);
       setShowScrollToLatest(false);
       setSelectedModelId(defaultModelId);
+      activeRequestModelIdRef.current = null;
       setContextUsage(null);
       setModelNotice(null);
       void loadConversationPreference(chatId);
@@ -757,6 +778,7 @@ function ChatWorkspace() {
     if (isEditingMessageRef.current) return;
     setIsSearchingWeb(false);
     if (isLoading) {
+      activeRequestModelIdRef.current = null;
       stop();
     }
     if (selectChatAbortControllerRef.current) {
@@ -766,6 +788,7 @@ function ChatWorkspace() {
     activeChatIdRef.current = null;
     setIsMessagesLoading(false);
     setActiveChatId(null);
+    activeRequestModelIdRef.current = null;
     setMessages([]);
     setInput("");
     setPendingAttachments([]);
@@ -1009,7 +1032,12 @@ function ChatWorkspace() {
 
   const handleModelChange = useCallback(
     (modelId: string) => {
-      if (isLoading) return;
+      if (modelId === selectedModelIdRef.current) return;
+      if (isLoading) {
+        activeRequestModelIdRef.current = null;
+        stop();
+      }
+      activeRequestModelIdRef.current = null;
       selectedModelIdRef.current = modelId;
       setSelectedModelId(modelId);
       setContextUsage(null);
@@ -1026,7 +1054,7 @@ function ChatWorkspace() {
         });
       }
     },
-    [isLoading]
+    [isLoading, stop]
   );
 
   const handleChatSubmit = useCallback((event: React.FormEvent<HTMLFormElement>) => {
@@ -1046,6 +1074,7 @@ function ChatWorkspace() {
       return;
     }
 
+    activeRequestModelIdRef.current = selectedModelIdRef.current;
     setErrorMessage(null);
     setAttachmentStatus(null);
     setContextUsage(null);
@@ -1217,6 +1246,7 @@ function ChatWorkspace() {
 
   const handleReload = useCallback(() => {
     if (isLoading || !activeChatId) return;
+    activeRequestModelIdRef.current = selectedModelIdRef.current;
     const rawLastUser =
       [...messages].reverse().find((message) => message.role === "user")
         ?.content || "";
@@ -1292,6 +1322,7 @@ function ChatWorkspace() {
       setErrorMessage(null);
       setContextUsage(null);
       setIsSearchingWeb(shouldSearchWeb(editedContent));
+      activeRequestModelIdRef.current = selectedModelIdRef.current;
 
       void reload({
         body: {
