@@ -10,8 +10,9 @@ import { NextResponse } from "next/server";
 import {
   getAIModelCatalog,
   getDefaultModelOption,
+  findOfficialModelLifecycle,
+  isAIModelSelectable,
   isVisionCapableModel,
-  resolveFallbackModelOption,
 } from "@/lib/ai/models";
 import {
   getProviderKey,
@@ -939,22 +940,87 @@ export async function POST(req: Request) {
       typeof requestedModelId === "string"
         ? requestedModelId
         : conversationPreference?.modelId || settings.defaultModelId;
-    const requestedModel =
-      catalog.models.find((model) => model.id === requestedId) ||
-      resolveFallbackModelOption(requestedId, settings);
-    const defaultModel =
-      getDefaultModelOption(catalog.models, settings.defaultModelId) ||
-      resolveFallbackModelOption(settings.defaultModelId, settings);
+    const requestedModel = requestedId
+      ? catalog.models.find((model) => model.id === requestedId)
+      : null;
+    if (requestedId && !requestedModel) {
+      const lifecycle = await findOfficialModelLifecycle(requestedId, settings);
+      if (lifecycle?.status === "retired") {
+        const replacement = lifecycle.replacementModelId
+          ? ` Pengganti yang direkomendasikan: ${lifecycle.replacementModelId}.`
+          : "";
+        return NextResponse.json(
+          {
+            error: `Model ${requestedId} sudah retired menurut dokumentasi resmi provider.${replacement}`,
+          },
+          { status: 410 }
+        );
+      }
+
+      const deprecatedNote =
+        lifecycle?.status === "deprecated"
+          ? "Dokumentasi resmi menandai model ini deprecated."
+          : "Model tidak ada dalam katalog API resmi untuk kredensial ini.";
+      const replacementNote = lifecycle?.replacementModelId
+        ? ` Pengganti yang direkomendasikan: ${lifecycle.replacementModelId}.`
+        : "";
+      const diagnostic = lifecycle
+        ? catalog.diagnostics[lifecycle.provider]
+        : undefined;
+      const diagnosticNote = diagnostic
+        ? ` Pemeriksaan katalog: ${diagnostic.category}${
+            diagnostic.status ? ` (HTTP ${diagnostic.status})` : ""
+          }.`
+        : "";
+      return NextResponse.json(
+        {
+          error: `${deprecatedNote} Status ketersediaan untuk akun ini tidak dapat dipastikan dari katalog. Periksa API key, izin, dan endpoint provider, lalu pilih model yang terdaftar.${replacementNote}${diagnosticNote}`,
+        },
+        { status: 409 }
+      );
+    }
+
+    if (requestedModel && requestedModel.lifecycleStatus === "retired") {
+      const replacement = requestedModel.replacementModelId
+        ? ` Pengganti yang direkomendasikan: ${requestedModel.replacementModelId}.`
+        : "";
+      return NextResponse.json(
+        {
+          error: `Model ${requestedModel.id} sudah retired menurut informasi lifecycle provider.${replacement}`,
+        },
+        { status: 410 }
+      );
+    }
+    if (requestedModel && !isAIModelSelectable(requestedModel)) {
+      const providerError = catalog.errors[requestedModel.provider];
+      return NextResponse.json(
+        {
+          error:
+            providerError ||
+            `Model ${requestedModel.id} belum dapat diverifikasi. Periksa koneksi, endpoint, API key, dan izin provider sebelum mencoba lagi.`,
+        },
+        { status: 503 }
+      );
+    }
+
+    const defaultModel = getDefaultModelOption(
+      catalog.models,
+      settings.defaultModelId
+    );
     let selectedModel = requestedModel || defaultModel;
     let visionFallbackFrom: string | undefined;
 
     if (hasAnyImages && selectedModel && !isVisionCapableModel(selectedModel)) {
       const visionCandidate =
         catalog.models.find(
-          (model) => model.provider === "google" && isVisionCapableModel(model)
+          (model) =>
+            isAIModelSelectable(model) &&
+            model.provider === "google" &&
+            isVisionCapableModel(model)
         ) ||
-        catalog.models.find((model) => isVisionCapableModel(model)) ||
-        resolveFallbackModelOption("gemini-3.5-flash-lite", settings);
+        catalog.models.find(
+          (model) => isAIModelSelectable(model) && isVisionCapableModel(model)
+        );
 
       if (!visionCandidate) {
         return NextResponse.json(
@@ -1270,6 +1336,7 @@ export async function POST(req: Request) {
         settings.fallbackEnabled && isRetryableProviderError(primaryError)
           ? catalog.models.filter(
               (model, index, availableModels) =>
+                isAIModelSelectable(model) &&
                 model.provider !== selectedModel.provider &&
                 (!hasAnyImages || isVisionCapableModel(model)) &&
                 availableModels.findIndex(

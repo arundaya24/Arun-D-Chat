@@ -82,6 +82,8 @@ const LIFECYCLE_DOCUMENT_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const PROVIDER_LIFECYCLE_DOCUMENTS: Partial<Record<AIProvider, string>> = {
   google: "https://ai.google.dev/gemini-api/docs/deprecations.md",
   openai: "https://developers.openai.com/api/docs/deprecations.md",
+  anthropic:
+    "https://platform.claude.com/docs/en/about-claude/model-deprecations.md",
   groq: "https://console.groq.com/docs/deprecations.md",
   kimi: "https://platform.kimi.ai/docs/models.md",
 };
@@ -208,10 +210,14 @@ function parseLifecycleDocument(
           ? new Date(shutdownDate).toISOString()
           : null;
         const tableIndex = tableMatch.index || 0;
-        const headingStart = normalized.lastIndexOf("## ", tableIndex);
-        const sectionHeading = normalized
-          .slice(headingStart >= 0 ? headingStart : 0, tableIndex)
-          .split(/\r?\n/)[0];
+        const precedingHeadings = Array.from(
+          normalized
+            .slice(0, tableIndex)
+            .matchAll(/^#{1,6}\s+.*$/gm),
+          (match) => match[0]
+        );
+        const sectionHeading =
+          precedingHeadings[precedingHeadings.length - 1] || "";
         const rowIndex = normalized.indexOf(id, tableIndex);
         const surroundingText = normalized.slice(
           Math.max(0, rowIndex - 500),
@@ -238,10 +244,11 @@ function parseLifecycleDocument(
       }
     }
 
-    for (const match of normalized.matchAll(
-      /`([^`]+)`\s+is deprecated[\s\S]{0,700}?(?:replacement|route(?:d|s)?)\D{0,180}`([^`]+)`/gi
-    )) {
-      add(match[1], "deprecated", match[2]);
+    const calloutPattern =
+      /`([^`]+)`\s+is deprecated[\s\S]{0,700}?(?:replacement|route(?:d|s)?)\D{0,180}`([^`]+)`/gi;
+    let calloutMatch: RegExpExecArray | null;
+    while ((calloutMatch = calloutPattern.exec(normalized)) !== null) {
+      add(calloutMatch[1], "deprecated", calloutMatch[2]);
     }
   } else {
     const tableLines = normalized.split(/\r?\n/);
@@ -261,7 +268,7 @@ function parseLifecycleDocument(
       if (cells.every((cell) => /^:?-{2,}:?$/.test(cell))) continue;
       if (
         cells.some((cell) => /model/i.test(cell)) &&
-        cells.some((cell) => /replacement|description/i.test(cell))
+        cells.some((cell) => /replacement|description|current state|status/i.test(cell))
       ) {
         header = cells.map((cell) => cell.toLowerCase());
         continue;
@@ -278,9 +285,13 @@ function parseLifecycleDocument(
       }
 
       const modelIndex = header.findIndex((cell) => /model/.test(cell));
-      const dateIndex = header.findIndex((cell) => /shutdown date|retires/.test(cell));
+      const dateIndex = header.findIndex((cell) =>
+        /shutdown date|retirement date|retires|tentative retirement date/.test(cell)
+      );
       const replacementIndex = header.findIndex((cell) => /replacement/.test(cell));
-      const statusIndex = header.findIndex((cell) => /^status$/.test(cell));
+      const statusIndex = header.findIndex((cell) =>
+        /^(?:status|current state)$/.test(cell)
+      );
       if (modelIndex < 0 || !cells[modelIndex]) continue;
 
       const date = dateIndex >= 0 ? cells[dateIndex] : "";
@@ -296,14 +307,77 @@ function parseLifecycleDocument(
           : /\bdeprecated\b/.test(explicitStatus) ||
               (provider === "kimi" && inKimiDeprecatedSection)
             ? "deprecated"
-            : lifecycleStatusFromDate(
-                Number.isFinite(parsedDate) ? date : null
-              );
+            : /\bactive\b/.test(explicitStatus)
+              ? "active"
+              : lifecycleStatusFromDate(
+                  Number.isFinite(parsedDate) ? date : null
+                );
+      if (status === "active") continue;
       add(
         cells[modelIndex],
         status,
         replacementIndex >= 0 ? cells[replacementIndex] : undefined,
         retiresAt
+      );
+    }
+  }
+
+  if (provider === "google") {
+    let header: string[] | null = null;
+    let deprecatedSection = false;
+    for (const line of normalized.split(/\r?\n/)) {
+      if (/^#{1,6}\s+/.test(line)) {
+        deprecatedSection = /^#{1,6}\s+deprecated models\b/i.test(line);
+      }
+      if (!line.includes("|")) continue;
+      const cells = line
+        .trim()
+        .replace(/^\|/, "")
+        .replace(/\|$/, "")
+        .split("|")
+        .map((cell) => cell.trim().replace(/^\*\s*/, ""));
+      if (cells.every((cell) => /^:?-{2,}:?$/.test(cell))) continue;
+      if (
+        cells.some((cell) => /model/i.test(cell)) &&
+        cells.some((cell) => /shutdown date|replacement/i.test(cell))
+      ) {
+        header = cells.map((cell) => cell.toLowerCase());
+        continue;
+      }
+      if (!header) continue;
+
+      const modelIndex = header.findIndex((cell) => /model/.test(cell));
+      const shutdownIndex = header.findIndex((cell) => /shutdown date/.test(cell));
+      const replacementIndex = header.findIndex((cell) => /replacement/.test(cell));
+      const modelCell = modelIndex >= 0 ? cells[modelIndex] : "";
+      if (!modelCell) continue;
+      const id = extractModelIds(modelCell)[0];
+      if (!id || records.has(id)) continue;
+
+      const shutdownText =
+        shutdownIndex >= 0 ? cells[shutdownIndex] || "" : "";
+      const shutdownTime = Date.parse(shutdownText);
+      const surroundingText = normalized.slice(
+        Math.max(0, normalized.indexOf(id) - 400),
+        normalized.indexOf(id) + 1000
+      );
+      const autoRoutes = /automatically route/i.test(surroundingText);
+      let status: ModelLifecycleStatus = "active";
+      if (autoRoutes) {
+        status = "deprecated";
+      } else if (Number.isFinite(shutdownTime)) {
+        status = lifecycleStatusFromDate(shutdownText);
+      } else if (deprecatedSection) {
+        status = "retired";
+      }
+      if (status === "active") continue;
+      add(
+        modelCell,
+        status,
+        replacementIndex >= 0 ? cells[replacementIndex] : undefined,
+        Number.isFinite(shutdownTime)
+          ? new Date(shutdownTime).toISOString()
+          : null
       );
     }
   }

@@ -200,6 +200,7 @@ function ChatWorkspace() {
   const activeChatIdRef = useRef<string | null>(null);
   const selectedModelIdRef = useRef<string | null>(null);
   const activeRequestModelIdRef = useRef<string | null>(null);
+  const modelCatalogRequestIdRef = useRef(0);
   const loadingChatIdRef = useRef<string | null>(null);
   const selectChatAbortControllerRef = useRef<AbortController | null>(null);
   const messagesCacheRef = useRef<Map<string, Message[]>>(new Map());
@@ -446,12 +447,14 @@ function ChatWorkspace() {
   }, []);
 
   const loadAIModels = useCallback(async () => {
+    const requestId = ++modelCatalogRequestIdRef.current;
     try {
       const response = await fetch("/api/ai/models", { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         throw new Error(data.error || "Gagal memuat daftar model AI.");
       }
+      if (requestId !== modelCatalogRequestIdRef.current) return;
 
       const nextModels: AIModelOption[] = Array.isArray(data.models)
         ? data.models
@@ -479,6 +482,7 @@ function ChatWorkspace() {
           : undefined;
       setModelNotice(catalogError || null);
     } catch (error) {
+      if (requestId !== modelCatalogRequestIdRef.current) return;
       console.warn("Gagal memuat katalog model AI:", error);
       setModelNotice(
         error instanceof Error ? error.message : "Gagal memuat model AI."
@@ -651,6 +655,10 @@ function ChatWorkspace() {
 
   useEffect(() => {
     void loadAIModels();
+    const refreshInterval = window.setInterval(() => {
+      void loadAIModels();
+    }, 5 * 60 * 1000);
+    return () => window.clearInterval(refreshInterval);
   }, [loadAIModels]);
 
   useEffect(() => {

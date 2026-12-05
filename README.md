@@ -2,7 +2,7 @@
 
 Aplikasi web AI Chatbot full-stack berbasis Next.js 14 App Router dan TypeScript. Proyek ini dibangun dengan dukungan streaming teks real-time melalui Vercel AI SDK, penataan tata letak pesan dua arah (user di kanan, AI di kiri), serta sistem memori jangka panjang otomatis menggunakan database vektor (Supabase pgvector).
 
-Arsitektur model chat mendukung Google Gemini, OpenAI, Anthropic Claude, Groq, dan OpenRouter. Daftar model aktif diambil dari API katalog masing-masing provider; key tetap berada di backend.
+Arsitektur model chat mendukung Google Gemini, OpenAI, Anthropic Claude, Groq, OpenRouter, dan Kimi. Daftar model aktif diambil dari API katalog resmi masing-masing provider; key tetap berada di backend.
 
 ---
 
@@ -23,6 +23,7 @@ Arsitektur model chat mendukung Google Gemini, OpenAI, Anthropic Claude, Groq, d
 - **Streaming Respon Real-Time**: Respon teks mengalir bertahap menggunakan protokol data stream dari Vercel AI SDK.
 - **Konteks Halaman Web**: Hingga tiga URL HTTP/HTTPS publik di pesan terbaru dibaca; URL jawaban yang lolos verifikasi otomatis dirender sebagai tautan klik, termasuk URL teks biasa dan format Markdown.
 - **Multi-Model & Multi-Provider**: Selector model per percakapan, katalog model aktif, indikator context window berdasarkan token usage provider, dan fallback berurutan ke provider lain sebelum token pertama dikirim.
+- **AI Model Lifecycle Checker**: Tampilan katalog diperbarui setiap lima menit, hasil daftar API di-cache server selama satu menit, dan dokumentasi lifecycle resmi diperiksa setiap enam jam. Model aktif, deprecated, retired, dan sementara tidak tersedia dibedakan; model retired atau yang belum dapat diverifikasi tidak bisa dipilih. Rekomendasi migrasi ditampilkan bila dokumentasi provider menyediakannya. Error autentikasi, izin, dan endpoint tidak dianggap sebagai bukti model retired.
 - Label **Free/Paid** mengikuti tier yang dipublikasikan untuk model; label Free menandakan tersedianya tier gratis, bukan jaminan kuota atau biaya untuk setiap akun.
 - **Credential Backend Terenkripsi**: Key provider yang dimasukkan di Settings dienkripsi dengan AES-256-GCM sebelum disimpan.
 - **Tata Letak Percakapan Asimetris**: Pesan pengguna berada di sisi kanan dengan bubble yang menyesuaikan panjang teks, sedangkan respon AI berada di sisi kiri dengan ruang baca penuh.
@@ -199,7 +200,7 @@ npm start
 ## Endpoint API
 
 - `POST /api/chat`: Memilih provider/model aktif, mengambil konteks memori via RAG, melakukan streaming, mengukur usage, dan mencoba provider lain yang tersedia secara berurutan sebelum output dimulai.
-- `GET /api/ai/models`: Mengambil katalog model aktif yang didukung oleh key server.
+- `GET /api/ai/models`: Mengambil katalog model resmi, status lifecycle, rekomendasi pengganti, dan diagnosis koneksi provider.
 - `GET/PUT/PATCH/DELETE/POST /api/ai/settings`: Mengelola status provider, credential, default model, fallback, dan tes koneksi; memerlukan header `x-ai-settings-password`.
 - `GET/PUT /api/chats/:id/model`: Mengambil/menyimpan pilihan model dan token usage per percakapan.
 - `GET /api/chat`: Health-check endpoint untuk memeriksa status aktif API dan status konfigurasi provider/database.
