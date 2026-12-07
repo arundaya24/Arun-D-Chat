@@ -206,9 +206,11 @@ function ChatWorkspace() {
   const [responseMode, setResponseMode] = useState<AIResponseMode>(
     DEFAULT_AI_RESPONSE_MODE
   );
-  const [personalityInstructions, setPersonalityInstructions] = useState(
-    ""
-  );
+  const [personalityInstructions, setPersonalityInstructions] = useState("");
+  const [personalityDraft, setPersonalityDraft] = useState("");
+  const [personalitySaveStatus, setPersonalitySaveStatus] = useState<
+    "saved" | "error" | null
+  >(null);
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
   const [isSearchingWeb, setIsSearchingWeb] = useState(false);
@@ -380,6 +382,7 @@ function ChatWorkspace() {
     if (storedDisplayName) setDisplayName(storedDisplayName);
     if (storedPersonality !== null) {
       setPersonalityInstructions(storedPersonality);
+      setPersonalityDraft(storedPersonality);
     }
     if (isAIResponseMode(storedResponseMode)) {
       setResponseMode(storedResponseMode);
@@ -405,16 +408,14 @@ function ChatWorkspace() {
     }
   }, []);
 
-  const handlePersonalityChange = (value: string) => {
-    const nextInstructions = value.slice(
-      0,
-      MAX_PERSONALITY_INSTRUCTIONS_LENGTH
-    );
-    setPersonalityInstructions(nextInstructions);
+  const handlePersonalitySave = () => {
     try {
-      localStorage.setItem(PERSONALITY_STORAGE_KEY, nextInstructions);
+      localStorage.setItem(PERSONALITY_STORAGE_KEY, personalityDraft);
+      setPersonalityInstructions(personalityDraft);
+      setPersonalitySaveStatus("saved");
     } catch (error) {
       console.error("Gagal menyimpan kepribadian AI:", error);
+      setPersonalitySaveStatus("error");
     }
   };
 
@@ -1766,15 +1767,44 @@ function ChatWorkspace() {
                     <ChevronRight size={14} aria-hidden="true" />
                   </button>
                   <div className="settings-personality-section">
+                    <label
+                      className="settings-section-label"
+                      htmlFor="settings-personality-input"
+                    >
+                      {t("aiPersonality")}
+                    </label>
                     <textarea
+                      id="settings-personality-input"
                       className="settings-personality-input"
                       aria-label={t("aiPersonality")}
-                      value={personalityInstructions}
+                      value={personalityDraft}
                       maxLength={MAX_PERSONALITY_INSTRUCTIONS_LENGTH}
-                      onChange={(event) =>
-                        handlePersonalityChange(event.target.value)
-                      }
+                      onChange={(event) => {
+                        setPersonalityDraft(event.target.value);
+                        setPersonalitySaveStatus(null);
+                      }}
                     />
+                    <div className="settings-personality-footer">
+                      <button
+                        type="button"
+                        className="settings-personality-save"
+                        onClick={handlePersonalitySave}
+                      >
+                        {t("savePersonality")}
+                      </button>
+                    </div>
+                    {personalitySaveStatus && (
+                      <p
+                        className={`settings-personality-status${
+                          personalitySaveStatus === "error" ? " is-error" : ""
+                        }`}
+                        role={personalitySaveStatus === "error" ? "alert" : "status"}
+                      >
+                        {personalitySaveStatus === "saved"
+                          ? t("personalitySaved")
+                          : t("personalitySaveFailed")}
+                      </p>
+                    )}
                   </div>
                   <div className="settings-theme-row">
                     <span className="settings-section-label">{t("theme")}</span>
