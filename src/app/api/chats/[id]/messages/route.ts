@@ -1,22 +1,39 @@
 import { NextResponse } from "next/server";
+import { requireRequestSession } from "@/lib/auth/session";
 import {
+  fetchConversationById,
   fetchConversationMessages,
   replaceConversationUserMessage,
 } from "@/lib/chat/database";
 
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: { id: string } }
 ) {
+  const auth = await requireRequestSession(req);
+  if (!auth.ok) return auth.response;
+
+  if (auth.session.mode === "guest") {
+    return NextResponse.json({ messages: [] });
+  }
+
   try {
     const chatId = params.id;
     if (!chatId) {
       return NextResponse.json({ messages: [] });
     }
 
+    const chat = await fetchConversationById(chatId);
+    if (chat && chat.user_id !== auth.session.userId) {
+      return NextResponse.json(
+        { error: "Anda tidak memiliki akses ke percakapan ini." },
+        { status: 403 }
+      );
+    }
+
     const messages = await fetchConversationMessages(chatId);
     return NextResponse.json({ messages: messages || [] });
-  } catch (err: any) {
+  } catch {
     return NextResponse.json({ messages: [] });
   }
 }
@@ -25,9 +42,15 @@ export async function PATCH(
   req: Request,
   { params }: { params: { id: string } }
 ) {
+  const auth = await requireRequestSession(req);
+  if (!auth.ok) return auth.response;
+
   const chatId = params.id;
   if (!chatId) {
-    return NextResponse.json({ error: "Percakapan tidak ditemukan." }, { status: 404 });
+    return NextResponse.json(
+      { error: "Percakapan tidak ditemukan." },
+      { status: 404 }
+    );
   }
 
   let body: {
@@ -38,7 +61,10 @@ export async function PATCH(
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Permintaan tidak valid." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Permintaan tidak valid." },
+      { status: 400 }
+    );
   }
 
   const { messageIndex, originalContent, content } = body;
@@ -49,7 +75,28 @@ export async function PATCH(
     typeof content !== "string" ||
     !content.trim()
   ) {
-    return NextResponse.json({ error: "Isi pesan tidak valid." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Isi pesan tidak valid." },
+      { status: 400 }
+    );
+  }
+
+  if (auth.session.mode === "guest") {
+    return NextResponse.json({
+      message: {
+        id: crypto.randomUUID(),
+        role: "user",
+        content: content.trim(),
+      },
+    });
+  }
+
+  const chat = await fetchConversationById(chatId);
+  if (!chat || chat.user_id !== auth.session.userId) {
+    return NextResponse.json(
+      { error: "Anda tidak memiliki akses ke percakapan ini." },
+      { status: 403 }
+    );
   }
 
   try {

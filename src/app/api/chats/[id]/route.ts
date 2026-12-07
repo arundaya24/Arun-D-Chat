@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireRequestSession } from "@/lib/auth/session";
 import {
   fetchConversationById,
   updateConversationTitle,
@@ -9,20 +10,54 @@ interface RouteParams {
   params: { id: string };
 }
 
-export async function GET(_req: Request, { params }: RouteParams) {
+export async function GET(req: Request, { params }: RouteParams) {
+  const auth = await requireRequestSession(req);
+  if (!auth.ok) return auth.response;
+
   const { id } = params;
   if (!id) {
     return NextResponse.json({ chat: null }, { status: 400 });
   }
 
+  if (auth.session.mode === "guest") {
+    return NextResponse.json({ chat: null }, { status: 404 });
+  }
+
   const chat = await fetchConversationById(id);
+  if (chat && chat.user_id !== auth.session.userId) {
+    return NextResponse.json(
+      { error: "Anda tidak memiliki akses ke percakapan ini." },
+      { status: 403 }
+    );
+  }
   return NextResponse.json({ chat });
 }
 
 export async function PATCH(req: Request, { params }: RouteParams) {
+  const auth = await requireRequestSession(req);
+  if (!auth.ok) return auth.response;
+
+  if (auth.session.mode === "guest") {
+    return NextResponse.json({ success: true });
+  }
+
   const { id } = params;
 
   try {
+    const chat = await fetchConversationById(id);
+    if (!chat) {
+      return NextResponse.json(
+        { error: "Percakapan tidak ditemukan." },
+        { status: 404 }
+      );
+    }
+    if (chat.user_id !== auth.session.userId) {
+      return NextResponse.json(
+        { error: "Anda tidak memiliki izin mengubah percakapan ini." },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json().catch(() => ({}));
     const { title } = body;
 
@@ -40,10 +75,25 @@ export async function PATCH(req: Request, { params }: RouteParams) {
   }
 }
 
-export async function DELETE(_req: Request, { params }: RouteParams) {
+export async function DELETE(req: Request, { params }: RouteParams) {
+  const auth = await requireRequestSession(req);
+  if (!auth.ok) return auth.response;
+
+  if (auth.session.mode === "guest") {
+    return NextResponse.json({ success: true });
+  }
+
   const { id } = params;
   if (!id) {
     return NextResponse.json({ success: true });
+  }
+
+  const chat = await fetchConversationById(id);
+  if (chat && chat.user_id !== auth.session.userId) {
+    return NextResponse.json(
+      { error: "Anda tidak memiliki izin menghapus percakapan ini." },
+      { status: 403 }
+    );
   }
 
   await deleteConversationRecord(id);

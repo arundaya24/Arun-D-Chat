@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
+import { requireRequestSession } from "@/lib/auth/session";
 import { searchUserConversations } from "@/lib/chat/database";
 
 export async function GET(req: Request) {
+  const auth = await requireRequestSession(req);
+  if (!auth.ok) return auth.response;
+
+  if (auth.session.mode === "guest") {
+    return NextResponse.json({ results: [] });
+  }
+
   const { searchParams } = new URL(req.url);
-  const userId = searchParams.get("userId") || "user_default_01";
   const query = searchParams.get("q") || "";
 
   if (query.length > 200) {
@@ -14,7 +21,7 @@ export async function GET(req: Request) {
   }
 
   try {
-    const results = await searchUserConversations(userId, query);
+    const results = await searchUserConversations(auth.session.userId, query);
     return NextResponse.json({ results });
   } catch (error) {
     console.error("Gagal mencari riwayat percakapan:", error);

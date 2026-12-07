@@ -1,13 +1,21 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase";
 import { generateEmbedding, isEmbeddingConfigured } from "@/lib/ai/provider";
+import { loadAISettings } from "@/lib/ai/settings";
+import { requireRequestSession } from "@/lib/auth/session";
 import { localMemoriesStore } from "@/lib/memory/store";
 
 export async function GET(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const userId = searchParams.get("userId") || "user_default_01";
+  const auth = await requireRequestSession(req);
+  if (!auth.ok) return auth.response;
 
+  if (auth.session.mode === "guest") {
+    return NextResponse.json({ memories: [], storage: "guest" });
+  }
+
+  const userId = auth.session.userId;
+
+  try {
     if (!isSupabaseConfigured()) {
       return NextResponse.json({
         memories: localMemoriesStore.getMemories(userId),
@@ -30,7 +38,10 @@ export async function GET(req: Request) {
       .order("created_at", { ascending: false });
 
     if (error) {
-      console.warn("Gagal membaca memori dari Supabase, beralih ke lokal:", error.message);
+      console.warn(
+        "Gagal membaca memori dari Supabase, beralih ke lokal:",
+        error.message
+      );
       return NextResponse.json({
         memories: localMemoriesStore.getMemories(userId),
         storage: "local",
@@ -40,8 +51,6 @@ export async function GET(req: Request) {
     return NextResponse.json({ memories: data || [], storage: "supabase" });
   } catch (err: any) {
     console.warn("Peringatan pada GET /api/memories:", err.message);
-    const { searchParams } = new URL(req.url);
-    const userId = searchParams.get("userId") || "user_default_01";
     return NextResponse.json({
       memories: localMemoriesStore.getMemories(userId),
       storage: "local",
@@ -50,9 +59,24 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const auth = await requireRequestSession(req);
+  if (!auth.ok) return auth.response;
+
+  if (auth.session.mode === "guest") {
+    return NextResponse.json(
+      {
+        error:
+          "Memori permanen hanya tersedia untuk akun yang sudah login.",
+      },
+      { status: 403 }
+    );
+  }
+
+  const userId = auth.session.userId;
+
   try {
     const body = await req.json();
-    const { content, category = "general", userId = "user_default_01" } = body;
+    const { content, category = "general" } = body;
 
     if (!content || typeof content !== "string" || content.trim().length === 0) {
       return NextResponse.json(
@@ -61,14 +85,25 @@ export async function POST(req: Request) {
       );
     }
 
-    const validCategories = ["preference", "fact", "profile", "goal", "work", "general"] as const;
-    const resolvedCategory = validCategories.includes(category as any) ? category : "general";
+    const validCategories = [
+      "preference",
+      "fact",
+      "profile",
+      "goal",
+      "work",
+      "general",
+    ] as const;
+    const resolvedCategory = validCategories.includes(category as any)
+      ? category
+      : "general";
 
-    if (isSupabaseConfigured() && (await isEmbeddingConfigured())) {
+    const settings = await loadAISettings({ mode: "user", userId });
+
+    if (isSupabaseConfigured() && (await isEmbeddingConfigured(settings))) {
       const supabase = getSupabaseAdmin();
       if (supabase) {
         try {
-          const embedding = await generateEmbedding(content.trim());
+          const embedding = await generateEmbedding(content.trim(), settings);
 
           const { data, error } = await supabase
             .from("memories")
@@ -82,9 +117,15 @@ export async function POST(req: Request) {
             .single();
 
           if (!error && data) {
-            return NextResponse.json({ memory: data, storage: "supabase" }, { status: 201 });
+            return NextResponse.json(
+              { memory: data, storage: "supabase" },
+              { status: 201 }
+            );
           }
-          console.warn("Gagal menyimpan ke Supabase, menyimpan ke fallback lokal:", error?.message);
+          console.warn(
+            "Gagal menyimpan ke Supabase, menyimpan ke fallback lokal:",
+            error?.message
+          );
         } catch (dbErr: any) {
           console.warn("Error saat embedding/insert Supabase:", dbErr.message);
         }
@@ -111,11 +152,19 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  const auth = await requireRequestSession(req);
+  if (!auth.ok) return auth.response;
+
+  if (auth.session.mode === "guest") {
+    return NextResponse.json({ success: true });
+  }
+
+  const userId = auth.session.userId;
+
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
     const all = searchParams.get("all");
-    const userId = searchParams.get("userId") || "user_default_01";
 
     if (all === "true" || all === "1") {
       localMemoriesStore.clearMemories(userId);
@@ -151,7 +200,11 @@ export async function DELETE(req: Request) {
     if (isSupabaseConfigured()) {
       const supabase = getSupabaseAdmin();
       if (supabase) {
-        const { error } = await supabase.from("memories").delete().eq("id", id);
+        const { error } = await supabase
+          .from("memories")
+          .delete()
+          .eq("id", id)
+          .eq("user_id", userId);
         if (error) {
           console.warn("Gagal menghapus memori dari database:", error.message);
         }
