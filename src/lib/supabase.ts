@@ -73,19 +73,45 @@ export function isValidSupabaseKey(key: string): boolean {
   return normalized.length > 20;
 }
 
-const supabaseServiceRoleKey = isValidSupabaseKey(rawServiceRoleKey)
+function isValidSupabaseServiceRoleKey(key: string): boolean {
+  const normalized = key.trim().replace(/^['"]|['"]$/g, "").trim();
+  if (!isValidSupabaseKey(normalized) || normalized === supabaseAnonKey) {
+    return false;
+  }
+
+  if (normalized.startsWith("sb_secret_")) return true;
+
+  const tokenParts = normalized.split(".");
+  if (tokenParts.length !== 3) return false;
+
+  try {
+    const encodedPayload = tokenParts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const paddedPayload = encodedPayload.padEnd(
+      Math.ceil(encodedPayload.length / 4) * 4,
+      "="
+    );
+    const payload = JSON.parse(atob(paddedPayload));
+    return payload.role === "service_role";
+  } catch {
+    return false;
+  }
+}
+
+const supabaseServiceRoleKey = isValidSupabaseServiceRoleKey(rawServiceRoleKey)
   ? rawServiceRoleKey
-  : supabaseAnonKey;
+  : "";
 
 export function isSupabaseConfigured(): boolean {
   return (
     isValidSupabaseUrl(supabaseUrl) &&
-    isValidSupabaseKey(supabaseServiceRoleKey)
+    isValidSupabaseServiceRoleKey(supabaseServiceRoleKey)
   );
 }
 
 export function hasSupabaseServiceRoleKey(): boolean {
-  return isValidSupabaseKey(process.env.SUPABASE_SERVICE_ROLE_KEY || "");
+  return isValidSupabaseServiceRoleKey(
+    process.env.SUPABASE_SERVICE_ROLE_KEY || ""
+  );
 }
 
 let cachedAdminClient: SupabaseClient | null = null;

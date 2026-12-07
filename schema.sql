@@ -222,3 +222,17 @@ FOR ALL TO service_role USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS "Public / Service Access Memories" ON public.memories;
 CREATE POLICY "Public / Service Access Memories" ON public.memories
 FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON TABLE
+    public.conversations,
+    public.chats,
+    public.messages,
+    public.conversation_model_preferences,
+    public.ai_provider_settings,
+    public.app_users,
+    public.auth_otps,
+    public.auth_sessions,
+    public.user_ai_settings,
+    public.memories
+TO service_role;
