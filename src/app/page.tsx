@@ -8,6 +8,8 @@ import { Sidebar } from "@/components/Sidebar";
 import { ChatArea } from "@/components/ChatArea";
 import { ChatInput } from "@/components/ChatInput";
 import { AISettingsModal } from "@/components/AISettingsModal";
+import { AccountSettingsModal } from "@/components/AccountSettingsModal";
+import { AuthScreen, InitialOtpChallenge } from "@/components/AuthScreen";
 import { ChatSearchModal } from "@/components/ChatSearchModal";
 import { MemoryManagerModal } from "@/components/MemoryManagerModal";
 import { DisplayNameModal } from "@/components/DisplayNameModal";
@@ -18,9 +20,12 @@ import type {
   AIModelOption,
   AIProviderStatus,
   AIResponseMode,
+  AuthMode,
+  AuthSessionResponse,
   ChatModelPreference,
   ChatSession,
   ContextUsage,
+  PublicAuthUser,
 } from "@/types";
 import { DEFAULT_AI_RESPONSE_MODE } from "@/types";
 import { getClientSystemContext } from "@/lib/client-context";
@@ -49,8 +54,11 @@ import {
 import {
   Brain,
   ChevronRight,
+  KeyRound,
+  LogOut,
   Menu,
   Settings,
+  ShieldCheck,
   Sparkles,
   Trash2,
   UserRound,
@@ -154,6 +162,20 @@ function ChatWorkspace() {
   >(null);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [accentColor, setAccentColor] = useState<AccentColor>("green");
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authMode, setAuthMode] = useState<AuthMode | null>(null);
+  const [authUser, setAuthUser] = useState<PublicAuthUser | null>(null);
+  const [guestInfo, setGuestInfo] = useState<{
+    guestId: string;
+    displayName: string;
+  } | null>(null);
+  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(false);
+  const [emailDeliveryConfigured, setEmailDeliveryConfigured] = useState(true);
+  const [authInitialError, setAuthInitialError] = useState<string | null>(null);
+  const [authInitialChallenge, setAuthInitialChallenge] =
+    useState<InitialOtpChallenge | null>(null);
+  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
+  const [modelsLoaded, setModelsLoaded] = useState(false);
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [chats, setChats] = useState<ChatSession[]>([]);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
@@ -431,21 +453,46 @@ function ChatWorkspace() {
     setIsDisplayNameModalOpen(false);
   }, []);
 
-  const handleSaveDisplayName = useCallback((name: string) => {
-    try {
-      localStorage.setItem("arun_display_name", name);
-    } catch (err) {
-      console.error("Gagal menyimpan nama tampilan:", err);
-      return false;
-    }
+  const handleSaveDisplayName = useCallback(
+    async (name: string) => {
+      try {
+        const res = await fetch("/api/auth/profile", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ displayName: name }),
+          cache: "no-store",
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return false;
 
-    setDisplayName(name);
-    return true;
-  }, []);
+        if (data.user) {
+          setAuthUser(data.user as PublicAuthUser);
+          setDisplayName((data.user as PublicAuthUser).displayName);
+          try {
+            localStorage.setItem(
+              "arun_display_name",
+              (data.user as PublicAuthUser).displayName
+            );
+          } catch {}
+        } else if (data.guest) {
+          setGuestInfo(data.guest);
+          setDisplayName(data.guest.displayName);
+        } else {
+          setDisplayName(name);
+        }
+        return true;
+      } catch (err) {
+        console.error("Gagal menyimpan nama tampilan:", err);
+        return false;
+      }
+    },
+    []
+  );
 
   const loadChats = useCallback(async () => {
+    if (authMode !== "user") return;
     try {
-      const res = await fetch("/api/chats?userId=user_default_01");
+      const res = await fetch("/api/chats", { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (data.chats && Array.isArray(data.chats)) {
         setChats(data.chats);
@@ -456,11 +503,15 @@ function ChatWorkspace() {
     } catch (err) {
       console.warn("Gagal memuat daftar chat:", err);
     }
-  }, []);
+  }, [authMode]);
 
   const loadMemoryCount = useCallback(async () => {
+    if (authMode !== "user") {
+      setMemoryCount(0);
+      return;
+    }
     try {
-      const res = await fetch("/api/memories?userId=user_default_01");
+      const res = await fetch("/api/memories", { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (data.memories && Array.isArray(data.memories)) {
         setMemoryCount(data.memories.length);
@@ -468,9 +519,10 @@ function ChatWorkspace() {
     } catch (err) {
       console.warn("Gagal memuat jumlah memori:", err);
     }
-  }, []);
+  }, [authMode]);
 
   const loadAIModels = useCallback(async () => {
+    if (!authMode) return;
     const requestId = ++modelCatalogRequestIdRef.current;
     try {
       const response = await fetch("/api/ai/models", { cache: "no-store" });
@@ -498,6 +550,7 @@ function ChatWorkspace() {
           ? current
           : nextDefaultId
       );
+      setModelsLoaded(true);
       const catalogError =
         data.errors && typeof data.errors === "object"
           ? Object.values(data.errors).find(
@@ -507,12 +560,13 @@ function ChatWorkspace() {
       setModelNotice(catalogError || null);
     } catch (error) {
       if (requestId !== modelCatalogRequestIdRef.current) return;
+      setModelsLoaded(true);
       console.warn("Gagal memuat katalog model AI:", error);
       setModelNotice(
         error instanceof Error ? error.message : "Gagal memuat model AI."
       );
     }
-  }, []);
+  }, [authMode]);
 
   const loadConversationPreference = useCallback(
     async (chatId: string) => {
@@ -574,10 +628,10 @@ function ChatWorkspace() {
     experimental_throttle: 45,
     body: {
       chatId: activeChatId,
-      userId: "user_default_01",
       modelId: selectedModelId,
       personalityInstructions,
       responseMode,
+      displayName: displayName || undefined,
     },
     onResponse: (response) => {
       const requestModelId = activeRequestModelIdRef.current;
@@ -612,39 +666,42 @@ function ChatWorkspace() {
       }
       setIsSearchingWeb(false);
       setErrorMessage(null);
-      loadMemoryCount();
-      loadChats();
-      const completedChatId = activeChatIdRef.current;
-      if (completedChatId) {
-        void fetch(`/api/chats/${completedChatId}/model`, {
-          cache: "no-store",
-        })
-          .then(async (response) => {
-            const data = await response.json();
-            if (!response.ok) throw new Error(data.error || "Gagal memuat penggunaan konteks.");
-            if (
-              activeChatIdRef.current === completedChatId &&
-              data.usedTokens !== null &&
-              data.contextLimit !== null &&
-              data.usageModelId
-            ) {
-              setContextUsage({
-                usedTokens: data.usedTokens,
-                contextLimit: data.contextLimit,
-                modelId: data.usageModelId,
-              });
-            }
-          })
-          .catch((error) =>
-            console.warn("Gagal memperbarui penggunaan konteks:", error)
-          );
-      }
-      if (memoryRefreshTimerRef.current) {
-        clearTimeout(memoryRefreshTimerRef.current);
-      }
-      memoryRefreshTimerRef.current = setTimeout(() => {
+      if (authMode === "user") {
         loadMemoryCount();
-      }, 2200);
+        loadChats();
+        const completedChatId = activeChatIdRef.current;
+        if (completedChatId) {
+          void fetch(`/api/chats/${completedChatId}/model`, {
+            cache: "no-store",
+          })
+            .then(async (response) => {
+              const data = await response.json();
+              if (!response.ok)
+                throw new Error(data.error || "Gagal memuat penggunaan konteks.");
+              if (
+                activeChatIdRef.current === completedChatId &&
+                data.usedTokens !== null &&
+                data.contextLimit !== null &&
+                data.usageModelId
+              ) {
+                setContextUsage({
+                  usedTokens: data.usedTokens,
+                  contextLimit: data.contextLimit,
+                  modelId: data.usageModelId,
+                });
+              }
+            })
+            .catch((error) =>
+              console.warn("Gagal memperbarui penggunaan konteks:", error)
+            );
+        }
+        if (memoryRefreshTimerRef.current) {
+          clearTimeout(memoryRefreshTimerRef.current);
+        }
+        memoryRefreshTimerRef.current = setTimeout(() => {
+          loadMemoryCount();
+        }, 2200);
+      }
     },
     onError: (err) => {
       if (
@@ -679,12 +736,99 @@ function ChatWorkspace() {
   };
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const errParam = params.get("authError");
+    const challengeParam = params.get("authChallenge");
+    const purposeParam = params.get("authPurpose");
+    const emailParam = params.get("authEmail");
+    const accountNotice = params.get("accountNotice");
+
+    if (errParam) {
+      setAuthInitialError(errParam);
+    }
+    if (
+      challengeParam &&
+      (purposeParam === "login" ||
+        purposeParam === "register" ||
+        purposeParam === "google_oauth_signup")
+    ) {
+      setAuthInitialChallenge({
+        challengeId: challengeParam,
+        purpose: purposeParam,
+        maskedEmail: emailParam || "",
+      });
+    }
+    if (accountNotice === "google-linked") {
+      setIsAccountModalOpen(true);
+    }
+    if (errParam || challengeParam || accountNotice) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+
+    let active = true;
+    void (async () => {
+      try {
+        const res = await fetch("/api/auth/session", { cache: "no-store" });
+        const data = (await res.json().catch(() => ({}))) as Partial<AuthSessionResponse>;
+        if (!active) return;
+        setGoogleOAuthEnabled(Boolean(data.googleOAuthEnabled));
+        setEmailDeliveryConfigured(data.emailDeliveryConfigured !== false);
+
+        if (data.authenticated && data.mode === "user" && data.user) {
+          setAuthMode("user");
+          setAuthUser(data.user);
+          setGuestInfo(null);
+          setDisplayName(data.user.displayName);
+        } else if (data.authenticated && data.mode === "guest" && data.guest) {
+          setAuthMode("guest");
+          setAuthUser(null);
+          setGuestInfo(data.guest);
+          setDisplayName(data.guest.displayName);
+        } else {
+          setAuthMode(null);
+          setAuthUser(null);
+          setGuestInfo(null);
+        }
+      } catch {
+        if (active) setAuthMode(null);
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Guest mode: strictly wipe ephemeral chats & volatile server API keys when app/tab closes
+  useEffect(() => {
+    if (authMode !== "guest") return;
+    const handleGuestClose = () => {
+      messagesCacheRef.current.clear();
+      try {
+        sessionStorage.clear();
+      } catch {}
+      if (typeof navigator !== "undefined" && navigator.sendBeacon) {
+        navigator.sendBeacon("/api/auth/guest/cleanup");
+      }
+    };
+    window.addEventListener("pagehide", handleGuestClose);
+    window.addEventListener("beforeunload", handleGuestClose);
+    return () => {
+      window.removeEventListener("pagehide", handleGuestClose);
+      window.removeEventListener("beforeunload", handleGuestClose);
+    };
+  }, [authMode]);
+
+  useEffect(() => {
+    if (!authMode) return;
     void loadAIModels();
     const refreshInterval = window.setInterval(() => {
       void loadAIModels();
     }, 5 * 60 * 1000);
     return () => window.clearInterval(refreshInterval);
-  }, [loadAIModels]);
+  }, [authMode, loadAIModels]);
 
   useEffect(() => {
     if (!activeChatId && defaultModelId && !selectedModelId) {
@@ -726,6 +870,13 @@ function ChatWorkspace() {
       activeRequestModelIdRef.current = null;
       setContextUsage(null);
       setModelNotice(null);
+      if (authMode === "guest") {
+        const cached = messagesCacheRef.current.get(chatId) || [];
+        setMessages(cached);
+        setIsMessagesLoading(false);
+        return;
+      }
+
       void loadConversationPreference(chatId);
 
       try {
@@ -781,10 +932,16 @@ function ChatWorkspace() {
         }
       }
     },
-    [defaultModelId, isLoading, loadConversationPreference, stop, setMessages, isMessagesLoading]
+    [authMode, defaultModelId, isLoading, loadConversationPreference, stop, setMessages, isMessagesLoading]
   );
 
   useEffect(() => {
+    if (authMode !== "user") {
+      setChats([]);
+      setMemoryCount(0);
+      return;
+    }
+
     try {
       const cached = localStorage.getItem("arun_chats_cache");
       if (cached) {
@@ -805,7 +962,7 @@ function ChatWorkspace() {
     };
 
     init();
-  }, [loadChats, loadMemoryCount]);
+  }, [authMode, loadChats, loadMemoryCount]);
 
   const handleNewChat = useCallback(() => {
     if (isEditingMessageRef.current) return;
@@ -875,12 +1032,16 @@ function ChatWorkspace() {
     }
 
     try {
-      await fetch(`/api/chats?id=${chatId}`, { method: "DELETE" }).catch(() => {});
+      if (authMode === "user") {
+        await fetch(`/api/chats?id=${chatId}`, { method: "DELETE" }).catch(() => {});
+      }
       setChats((prev) => {
         const updated = prev.filter((chat) => chat.id !== chatId);
-        try {
-          localStorage.setItem("arun_chats_cache", JSON.stringify(updated));
-        } catch {}
+        if (authMode === "user") {
+          try {
+            localStorage.setItem("arun_chats_cache", JSON.stringify(updated));
+          } catch {}
+        }
         return updated;
       });
     } catch (err) {
@@ -903,12 +1064,15 @@ function ChatWorkspace() {
     if (isLoading) stop();
 
     try {
-      const response = await fetch(
-        "/api/chats?all=true&userId=user_default_01",
-        { method: "DELETE" }
-      );
-      if (!response.ok) {
-        throw new Error(`Permintaan hapus riwayat gagal (${response.status}).`);
+      if (authMode === "user") {
+        const response = await fetch("/api/chats?all=true", {
+          method: "DELETE",
+        });
+        if (!response.ok) {
+          throw new Error(
+            `Permintaan hapus riwayat gagal (${response.status}).`
+          );
+        }
       }
 
       messagesCacheRef.current.clear();
@@ -916,9 +1080,11 @@ function ChatWorkspace() {
       setChats([]);
       setIsSidebarOpen(false);
       setIsSettingsOpen(false);
-      try {
-        localStorage.setItem("arun_chats_cache", "[]");
-      } catch {}
+      if (authMode === "user") {
+        try {
+          localStorage.setItem("arun_chats_cache", "[]");
+        } catch {}
+      }
     } catch (err) {
       console.error("Gagal menghapus seluruh riwayat chat:", err);
       setErrorMessage(t("clearHistoryFailed"));
@@ -926,6 +1092,50 @@ function ChatWorkspace() {
       setIsClearingHistory(false);
     }
   };
+
+  const handleLogout = useCallback(
+    async (allDevices = false) => {
+      try {
+        if (isLoading) stop();
+        await fetch("/api/auth/logout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ allDevices }),
+          cache: "no-store",
+        });
+      } catch {}
+      messagesCacheRef.current.clear();
+      activeChatIdRef.current = null;
+      selectedModelIdRef.current = null;
+      activeRequestModelIdRef.current = null;
+      setChats([]);
+      setMessages([]);
+      setActiveChatId(null);
+      setModels([]);
+      setProviderStatuses([]);
+      setDefaultModelId(null);
+      setSelectedModelId(null);
+      setModelsLoaded(false);
+      setMemoryCount(0);
+      setContextUsage(null);
+      setModelNotice(null);
+      setErrorMessage(null);
+      setIsSettingsOpen(false);
+      setIsAccountModalOpen(false);
+      setIsAISettingsOpen(false);
+      setAuthUser(null);
+      setGuestInfo(null);
+      setAuthMode(null);
+      setDisplayName(null);
+      try {
+        localStorage.removeItem("arun_chats_cache");
+        localStorage.removeItem("arun_active_chat_id");
+        localStorage.removeItem("arun_display_name");
+        sessionStorage.clear();
+      } catch {}
+    },
+    [isLoading, setMessages, stop]
+  );
 
   const handleSendPreset = useCallback((presetText: string) => {
     setInput(presetText);
@@ -1143,11 +1353,11 @@ function ChatWorkspace() {
               sdkAttachments.length > 0 ? sdkAttachments : undefined,
             body: {
               chatId: activeChatId,
-              userId: "user_default_01",
               modelId: selectedModelIdRef.current,
               clientContext,
               personalityInstructions,
               responseMode,
+              displayName: displayName || undefined,
               ...(currentAttachments.length > 0
                 ? { attachments: currentAttachments }
                 : {}),
@@ -1172,11 +1382,11 @@ function ChatWorkspace() {
           sdkAttachments.length > 0 ? sdkAttachments : undefined,
         body: {
           chatId: activeChatId,
-          userId: "user_default_01",
           modelId: selectedModelIdRef.current,
           clientContext,
           personalityInstructions,
           responseMode,
+          displayName: displayName || undefined,
           ...(currentAttachments.length > 0
             ? { attachments: currentAttachments }
             : {}),
@@ -1197,30 +1407,42 @@ function ChatWorkspace() {
           : currentDocuments.length > 0
             ? generateFastTitle(`Analisis ${currentDocuments[0].name}`)
             : "Analisis Gambar";
-        const res = await fetch("/api/chats", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        let newChat: ChatSession;
+        if (authMode === "guest") {
+          newChat = {
+            id: crypto.randomUUID(),
             title: fastTitle,
-            userId: "user_default_01",
-            modelId: selectedModelIdRef.current,
-          }),
-        });
+            user_id: guestInfo?.guestId || "guest",
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          };
+        } else {
+          const res = await fetch("/api/chats", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: fastTitle,
+              modelId: selectedModelIdRef.current,
+            }),
+          });
 
-        const data = await res.json().catch(() => ({}));
-        const newChat: ChatSession = data.chat || {
-          id: crypto.randomUUID(),
-          title: fastTitle,
-          user_id: "user_default_01",
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        };
+          const data = await res.json().catch(() => ({}));
+          newChat = data.chat || {
+            id: crypto.randomUUID(),
+            title: fastTitle,
+            user_id: authUser?.id || "user",
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          };
+        }
 
         setActiveChatId(newChat.id);
         activeChatIdRef.current = newChat.id;
-        try {
-          localStorage.setItem("arun_active_chat_id", newChat.id);
-        } catch {}
+        if (authMode === "user") {
+          try {
+            localStorage.setItem("arun_active_chat_id", newChat.id);
+          } catch {}
+        }
 
         setChats((prev) => [
           newChat,
@@ -1234,11 +1456,11 @@ function ChatWorkspace() {
               sdkAttachments.length > 0 ? sdkAttachments : undefined,
             body: {
               chatId: newChat.id,
-              userId: "user_default_01",
               modelId: selectedModelIdRef.current,
               clientContext,
               personalityInstructions,
               responseMode,
+              displayName: displayName || undefined,
               ...(currentAttachments.length > 0
                 ? { attachments: currentAttachments }
                 : {}),
@@ -1264,6 +1486,10 @@ function ChatWorkspace() {
   }, [
     activeChatId,
     append,
+    authMode,
+    authUser?.id,
+    displayName,
+    guestInfo?.guestId,
     handleSubmit,
     input,
     isLoading,
@@ -1295,15 +1521,16 @@ function ChatWorkspace() {
     reload({
       body: {
         chatId: activeChatId,
-        userId: "user_default_01",
         modelId: selectedModelIdRef.current,
         clientContext: getClientSystemContext(),
         personalityInstructions,
         responseMode,
+        displayName: displayName || undefined,
       },
     });
   }, [
     activeChatId,
+    displayName,
     isLoading,
     messages,
     personalityInstructions,
@@ -1366,12 +1593,12 @@ function ChatWorkspace() {
       void reload({
         body: {
           chatId,
-          userId: "user_default_01",
           modelId: selectedModelId,
           clientContext: getClientSystemContext(),
           editedMessage: true,
           personalityInstructions,
           responseMode,
+          displayName: displayName || undefined,
         },
       });
     } catch (error) {
@@ -1382,6 +1609,7 @@ function ChatWorkspace() {
       isEditingMessageRef.current = false;
     }
   }, [
+    displayName,
     isLoading,
     isMessagesLoading,
     messages,
@@ -1404,6 +1632,50 @@ function ChatWorkspace() {
   const activeChatTitle =
     chats.find((chat) => chat.id === activeChatId)?.title || t("newChat");
   const isEmptyChat = messages.length === 0 && !isMessagesLoading;
+  const needsOwnApiKey = modelsLoaded && models.length === 0;
+
+  if (authLoading) {
+    return (
+      <div className="app-shell">
+        <ArtisanalCanvas theme={theme} accent={accentColor} />
+        <div className="auth-loading-screen" role="status">
+          <div className="chat-loading-spinner" />
+          <span>Arun-D&apos;Chat</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authMode) {
+    return (
+      <div className="app-shell">
+        <ArtisanalCanvas theme={theme} accent={accentColor} />
+        <AuthScreen
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
+          googleOAuthEnabled={googleOAuthEnabled}
+          emailDeliveryConfigured={emailDeliveryConfigured}
+          initialError={authInitialError}
+          initialChallenge={authInitialChallenge}
+          onAuthenticated={(payload) => {
+            setAuthInitialError(null);
+            setAuthInitialChallenge(null);
+            if (payload.mode === "user" && payload.user) {
+              setAuthMode("user");
+              setAuthUser(payload.user);
+              setGuestInfo(null);
+              setDisplayName(payload.user.displayName);
+            } else if (payload.mode === "guest" && payload.guest) {
+              setAuthMode("guest");
+              setAuthUser(null);
+              setGuestInfo(payload.guest);
+              setDisplayName(payload.guest.displayName);
+            }
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -1419,7 +1691,10 @@ function ChatWorkspace() {
         onNewChat={handleNewChat}
         onDeleteChat={handleDeleteChat}
         onOpenChatSearch={() => setIsChatSearchOpen(true)}
-        onOpenMemoryModal={() => setIsMemoryModalOpen(true)}
+        onOpenMemoryModal={() => {
+          if (authMode === "user") setIsMemoryModalOpen(true);
+          else setIsAccountModalOpen(true);
+        }}
         isOpen={isSidebarOpen}
         onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
         memoryCount={memoryCount}
@@ -1438,6 +1713,11 @@ function ChatWorkspace() {
               <Menu size={17} />
             </button>
             <span className="workspace-title">{activeChatTitle}</span>
+            {authMode === "guest" && (
+              <span className="guest-header-badge" title={t("guestBannerText")}>
+                {t("guestModeBadge")}
+              </span>
+            )}
           </div>
           <div className="workspace-actions">
             <div className="settings-control" ref={settingsControlRef}>
@@ -1460,6 +1740,25 @@ function ChatWorkspace() {
                   role="group"
                   aria-label={t("settings")}
                 >
+                  <button
+                    type="button"
+                    className="settings-item"
+                    onClick={() => {
+                      setIsSettingsOpen(false);
+                      setIsAccountModalOpen(true);
+                    }}
+                  >
+                    <ShieldCheck size={15} aria-hidden="true" />
+                    <span className="settings-item-copy">
+                      <span>{t("accountMenuTitle")}</span>
+                      <small>
+                        {authMode === "user" && authUser
+                          ? authUser.googleEmail || authUser.email
+                          : t("accountMenuGuestHint")}
+                      </small>
+                    </span>
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </button>
                   <button
                     type="button"
                     className="settings-item"
@@ -1629,13 +1928,18 @@ function ChatWorkspace() {
                     className="settings-item"
                     onClick={() => {
                       setIsSettingsOpen(false);
-                      setIsMemoryModalOpen(true);
+                      if (authMode === "user") setIsMemoryModalOpen(true);
+                      else setIsAccountModalOpen(true);
                     }}
                   >
                     <Brain size={15} aria-hidden="true" />
                     <span className="settings-item-copy">
                       <span>{t("memoryAI")}</span>
-                      <small>{t("manageFacts")}</small>
+                      <small>
+                        {authMode === "user"
+                          ? t("manageFacts")
+                          : t("guestMemoryUnavailable")}
+                      </small>
                     </span>
                     <span className="settings-count">{memoryCount}</span>
                   </button>
@@ -1658,6 +1962,21 @@ function ChatWorkspace() {
                     </span>
                     <span className="settings-count">{chats.length}</span>
                   </button>
+                  <button
+                    type="button"
+                    className="settings-item is-danger"
+                    onClick={() => void handleLogout(false)}
+                  >
+                    <LogOut size={15} aria-hidden="true" />
+                    <span className="settings-item-copy">
+                      <span>{t("logout")}</span>
+                      <small>
+                        {authMode === "guest"
+                          ? t("accountSwitchToLogin")
+                          : authUser?.email || ""}
+                      </small>
+                    </span>
+                  </button>
                 </div>
               )}
             </div>
@@ -1678,6 +1997,22 @@ function ChatWorkspace() {
             }
           }}
         >
+          {needsOwnApiKey && (
+            <div className="workspace-key-banner" role="status">
+              <div className="workspace-key-banner-copy">
+                <KeyRound size={15} aria-hidden="true" />
+                <span>{t("configureOwnKeyBanner")}</span>
+              </div>
+              <button
+                type="button"
+                className="workspace-key-banner-btn active:scale-95"
+                onClick={() => setIsAISettingsOpen(true)}
+              >
+                {t("openAISettingsAction")}
+              </button>
+            </div>
+          )}
+
           <ChatArea
             messages={messages}
             displayName={displayName || t("defaultUserName")}
@@ -1730,7 +2065,7 @@ function ChatWorkspace() {
           setIsMemoryModalOpen(false);
           loadMemoryCount();
         }}
-        userId="user_default_01"
+        userId={authUser?.id || "guest"}
         onMemoriesReset={loadMemoryCount}
       />
       <ChatSearchModal
@@ -1746,11 +2081,24 @@ function ChatWorkspace() {
       />
       <AISettingsModal
         isOpen={isAISettingsOpen}
+        authMode={authMode}
         onClose={() => {
           setIsAISettingsOpen(false);
           if (!activeChatIdRef.current) setSelectedModelId(null);
           void loadAIModels();
         }}
+      />
+      <AccountSettingsModal
+        isOpen={isAccountModalOpen}
+        onClose={() => setIsAccountModalOpen(false)}
+        authMode={authMode}
+        user={authUser}
+        googleOAuthEnabled={googleOAuthEnabled}
+        onUserUpdated={(updatedUser) => {
+          setAuthUser(updatedUser);
+          setDisplayName(updatedUser.displayName);
+        }}
+        onLogout={handleLogout}
       />
     </div>
   );
