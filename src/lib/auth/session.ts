@@ -75,12 +75,16 @@ export function getClientIp(request: Request): string {
 export function verifySameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return true;
-  const host =
-    request.headers.get("x-forwarded-host") || request.headers.get("host");
-  if (!host) return true;
+  const candidateHosts = [
+    ...(request.headers.get("x-forwarded-host")?.split(",") || []),
+    request.headers.get("host") || "",
+  ]
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+  if (candidateHosts.length === 0) return true;
   try {
     const parsedOrigin = new URL(origin);
-    return parsedOrigin.host.toLowerCase() === host.toLowerCase();
+    return candidateHosts.includes(parsedOrigin.host.toLowerCase());
   } catch {
     return false;
   }

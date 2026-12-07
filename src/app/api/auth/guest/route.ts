@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
 import {
   attachGuestSessionCookie,
@@ -12,38 +13,43 @@ export async function POST(request: Request) {
   if (!verifySameOrigin(request)) {
     return NextResponse.json(
       { error: "Permintaan lintas asal ditolak." },
-      { status: 403 }
+      { status: 403, headers: { "Cache-Control": "no-store" } }
     );
   }
 
-  const body = await request.json().catch(() => ({}));
-  const rawName =
-    typeof body.displayName === "string"
-      ? sanitizeUnicode(body.displayName).trim().slice(0, 40)
-      : "";
+  try {
+    const body = await request.json().catch(() => ({}));
+    const rawName =
+      typeof body.displayName === "string"
+        ? sanitizeUnicode(body.displayName).trim().slice(0, 40)
+        : "";
+    const guestId = `guest_${randomUUID()}`;
+    const displayName = rawName || "Tamu";
 
-  const response = NextResponse.json(
-    { success: true },
-    { headers: { "Cache-Control": "no-store" } }
-  );
-  await clearAllAuthCookies(response, request);
-  const guest = attachGuestSessionCookie(response, request, {
-    displayName: rawName || "Tamu",
-  });
-
-  const finalResponse = NextResponse.json(
-    {
-      authenticated: true,
-      mode: "guest",
-      guest,
-    },
-    { headers: { "Cache-Control": "no-store" } }
-  );
-  // Copy set-cookie headers from response
-  response.headers.forEach((value, key) => {
-    if (key.toLowerCase() === "set-cookie") {
-      finalResponse.headers.append("Set-Cookie", value);
-    }
-  });
-  return finalResponse;
+    const response = NextResponse.json(
+      {
+        authenticated: true,
+        mode: "guest",
+        guest: { guestId, displayName },
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+    await clearAllAuthCookies(response, request);
+    attachGuestSessionCookie(response, request, { guestId, displayName });
+    return response;
+  } catch (error) {
+    console.error(
+      "Gagal membuat sesi tamu:",
+      error instanceof Error ? error.message : "unknown"
+    );
+    return NextResponse.json(
+      {
+        error:
+          error instanceof Error
+            ? error.message
+            : "Gagal memulai sesi Mode Tamu.",
+      },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 }

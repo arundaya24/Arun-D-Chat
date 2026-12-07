@@ -12,6 +12,7 @@ import {
   hasSupabaseServiceRoleKey,
   isSupabaseConfigured,
 } from "@/lib/supabase";
+import { derivePurposeKey } from "@/lib/auth/crypto";
 
 export interface StoredAISettings {
   keys: Partial<Record<AIProvider, string>>;
@@ -100,20 +101,20 @@ function getEncryptionKey(): Buffer {
   const configured =
     process.env.AI_SETTINGS_ENCRYPTION_KEY?.trim() ||
     process.env.AUTH_SESSION_SECRET?.trim();
-  if (!configured) {
-    throw new Error("AI_SETTINGS_ENCRYPTION_KEY belum dikonfigurasi.");
+  if (configured && !/replace_with|your-/i.test(configured)) {
+    if (/^[\da-f]{64}$/i.test(configured)) {
+      return Buffer.from(configured, "hex");
+    }
+
+    const decoded = Buffer.from(configured, "base64");
+    if (decoded.length === 32) {
+      return decoded;
+    }
+
+    return createHash("sha256").update(configured, "utf8").digest();
   }
 
-  if (/^[\da-f]{64}$/i.test(configured)) {
-    return Buffer.from(configured, "hex");
-  }
-
-  const decoded = Buffer.from(configured, "base64");
-  if (decoded.length === 32) {
-    return decoded;
-  }
-
-  return createHash("sha256").update(configured, "utf8").digest();
+  return derivePurposeKey("user-ai-settings");
 }
 
 function serializeSettings(value: unknown): StoredAISettings {

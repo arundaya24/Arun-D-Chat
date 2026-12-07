@@ -14,27 +14,58 @@ const SCRYPT_R = 8;
 const SCRYPT_P = 1;
 const SCRYPT_KEYLEN = 64;
 
+declare global {
+  var __arun_ephemeral_runtime_secret: Buffer | undefined;
+}
+
+function isUsableSecret(value: string | undefined): value is string {
+  if (!value) return false;
+  const trimmed = value.trim();
+  if (trimmed.length < 8) return false;
+  return !/replace_with|your-|example\.com/i.test(trimmed);
+}
+
 function getRawSecretMaterial(): Buffer {
-  const configured =
-    process.env.AUTH_SESSION_SECRET?.trim() ||
-    process.env.AI_SETTINGS_ENCRYPTION_KEY?.trim();
+  const configured = isUsableSecret(process.env.AUTH_SESSION_SECRET)
+    ? process.env.AUTH_SESSION_SECRET.trim()
+    : isUsableSecret(process.env.AI_SETTINGS_ENCRYPTION_KEY)
+      ? process.env.AI_SETTINGS_ENCRYPTION_KEY.trim()
+      : "";
 
-  if (!configured) {
-    throw new Error(
-      "AI_SETTINGS_ENCRYPTION_KEY atau AUTH_SESSION_SECRET belum dikonfigurasi di server."
-    );
+  if (configured) {
+    if (/^[\da-f]{64}$/i.test(configured)) {
+      return Buffer.from(configured, "hex");
+    }
+
+    const decoded = Buffer.from(configured, "base64");
+    if (decoded.length === 32) {
+      return decoded;
+    }
+
+    return createHash("sha256").update(configured, "utf8").digest();
   }
 
-  if (/^[\da-f]{64}$/i.test(configured)) {
-    return Buffer.from(configured, "hex");
+  // Fallback chain so Vercel deployments & Guest Mode never crash with 500
+  // when AUTH_SESSION_SECRET / AI_SETTINGS_ENCRYPTION_KEY is not manually set yet.
+  const secondarySeeds = [
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.AI_SETTINGS_PASSWORD,
+    process.env.VERCEL_PROJECT_ID,
+    process.env.VERCEL_ORG_ID,
+    process.env.VERCEL_GIT_REPO_ID,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  ].filter(isUsableSecret);
+
+  if (secondarySeeds.length > 0) {
+    return createHash("sha256")
+      .update(`arun-fallback-secret:${secondarySeeds.join("|")}`, "utf8")
+      .digest();
   }
 
-  const decoded = Buffer.from(configured, "base64");
-  if (decoded.length === 32) {
-    return decoded;
+  if (!globalThis.__arun_ephemeral_runtime_secret) {
+    globalThis.__arun_ephemeral_runtime_secret = randomBytes(32);
   }
-
-  return createHash("sha256").update(configured, "utf8").digest();
+  return globalThis.__arun_ephemeral_runtime_secret;
 }
 
 export function derivePurposeKey(purpose: string): Buffer {
