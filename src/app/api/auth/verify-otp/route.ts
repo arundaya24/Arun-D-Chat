@@ -5,6 +5,7 @@ import {
   validatePasswordStrength,
   verifyOtpHash,
 } from "@/lib/auth/crypto";
+import { verifySupabaseEmailOtp } from "@/lib/auth/email";
 import {
   attachUserSessionCookie,
   getClientIp,
@@ -90,12 +91,15 @@ export async function POST(request: Request) {
       );
     }
 
-    const isMatch = verifyOtpHash(
-      challenge.email,
-      challenge.purpose,
-      code,
-      challenge.code_hash
-    );
+    const isMatch =
+      challenge.code_hash === "supabase_otp"
+        ? await verifySupabaseEmailOtp(challenge.email, code)
+        : verifyOtpHash(
+            challenge.email,
+            challenge.purpose,
+            code,
+            challenge.code_hash
+          );
     if (!isMatch) {
       const nextAttempts = challenge.attempts + 1;
       await updateOtpChallenge(challenge.id, { attempts: nextAttempts });
@@ -151,7 +155,12 @@ export async function POST(request: Request) {
         },
         { headers: { "Cache-Control": "no-store" } }
       );
-      await attachUserSessionCookie(response, createdUser.id, request);
+      await attachUserSessionCookie(
+        response,
+        createdUser.id,
+        request,
+        createdUser.session_version || 1
+      );
       return response;
     }
 
@@ -199,7 +208,12 @@ export async function POST(request: Request) {
         },
         { headers: { "Cache-Control": "no-store" } }
       );
-      await attachUserSessionCookie(response, user.id, request);
+      await attachUserSessionCookie(
+        response,
+        user.id,
+        request,
+        user.session_version || 1
+      );
       return response;
     }
 
@@ -228,7 +242,12 @@ export async function POST(request: Request) {
         },
         { headers: { "Cache-Control": "no-store" } }
       );
-      await attachUserSessionCookie(response, updatedUser.id, request);
+      await attachUserSessionCookie(
+        response,
+        updatedUser.id,
+        request,
+        updatedUser.session_version || 1
+      );
       return response;
     }
 

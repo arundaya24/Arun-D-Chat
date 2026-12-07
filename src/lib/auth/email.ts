@@ -1,5 +1,7 @@
 import dns from "node:dns/promises";
+import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
+import { isSupabaseConfigured } from "@/lib/supabase";
 
 const EMAIL_FORMAT_REGEX =
   /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
@@ -126,12 +128,52 @@ export async function validateGoogleEmailAddress(rawEmail: string): Promise<{
   }
 }
 
+function createEphemeralSupabaseAuthClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || "";
+  const anonKey =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    "";
+  if (!isSupabaseConfigured() || !url || !anonKey) return null;
+  return createClient(url, anonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}
+
 export function isEmailDeliveryConfigured(): boolean {
   const hasResend = Boolean(process.env.RESEND_API_KEY?.trim());
   const hasSmtp = Boolean(
     process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim()
   );
-  return hasResend || hasSmtp;
+  const hasSupabaseAuth = Boolean(createEphemeralSupabaseAuthClient());
+  return hasResend || hasSmtp || hasSupabaseAuth;
+}
+
+export async function verifySupabaseEmailOtp(
+  email: string,
+  code: string
+): Promise<boolean> {
+  const client = createEphemeralSupabaseAuthClient();
+  if (!client) return false;
+  const normalized = normalizeEmail(email);
+  const cleanCode = code.trim();
+  if (!/^\d{6,8}$/.test(cleanCode)) return false;
+
+  for (const type of ["email", "signup", "magiclink"] as const) {
+    const { data, error } = await client.auth.verifyOtp({
+      email: normalized,
+      token: cleanCode,
+      type,
+    });
+    if (!error && data?.user) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function getOtpPurposeCopy(purpose: string): {
@@ -170,7 +212,7 @@ export async function sendVerificationOtpEmail(params: {
   code: string;
   purpose: string;
   displayName?: string;
-}): Promise<{ delivered: boolean; provider: "resend" | "smtp" }> {
+}): Promise<{ delivered: boolean; provider: "resend" | "smtp" | "supabase" }> {
   const copy = getOtpPurposeCopy(params.purpose);
   const greeting = params.displayName
     ? `Halo ${params.displayName},`
@@ -289,7 +331,30 @@ export async function sendVerificationOtpEmail(params: {
     return { delivered: true, provider: "smtp" };
   }
 
+  // Fallback: Supabase Built-in Email OTP (works automatically on Vercel with existing Supabase config)
+  const supabaseAuthClient = createEphemeralSupabaseAuthClient();
+  if (supabaseAuthClient) {
+    const { error } = await supabaseAuthClient.auth.signInWithOtp({
+      email: normalizeEmail(params.to),
+      options: {
+        shouldCreateUser: true,
+      },
+    });
+    if (error) {
+      console.error("Supabase Email OTP failed:", error.message);
+      if (/rate\s*limit|too\s*many|seconds/i.test(error.message)) {
+        throw new Error(
+          "Batas pengiriman email verifikasi tercapai. Tunggu 1 menit lalu coba lagi."
+        );
+      }
+      throw new Error(
+        "Gagal mengirim kode verifikasi ke email. Pastikan alamat email aktif dan coba lagi."
+      );
+    }
+    return { delivered: true, provider: "supabase" };
+  }
+
   throw new EmailDeliveryConfigError(
-    "Layanan pengiriman kode OTP email belum dikonfigurasi di server. Atur SMTP_USER & SMTP_PASS (Gmail App Password) atau RESEND_API_KEY di .env.local."
+    "Layanan pengiriman kode verifikasi email belum aktif di server."
   );
 }

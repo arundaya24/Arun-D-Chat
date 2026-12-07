@@ -21,7 +21,11 @@ export interface StoredAISettings {
 
 export type AISettingsScope =
   | { mode: "user"; userId: string }
-  | { mode: "guest"; guestId: string };
+  | {
+      mode: "guest";
+      guestId: string;
+      cookieSettings?: StoredAISettings | null;
+    };
 
 export const AI_PROVIDERS: AIProvider[] = [
   "google",
@@ -37,11 +41,10 @@ const EMPTY_SETTINGS: StoredAISettings = {
   fallbackEnabled: false,
 };
 
-const USER_SETTINGS_FILE = path.join(
-  process.cwd(),
-  ".data",
-  "user_ai_settings.enc"
-);
+const DATA_ROOT = process.env.VERCEL
+  ? path.join("/tmp", ".arun-data")
+  : path.join(process.cwd(), ".data");
+const USER_SETTINGS_FILE = path.join(DATA_ROOT, "user_ai_settings.enc");
 const GUEST_SETTINGS_TTL_MS = 12 * 60 * 60 * 1000;
 
 declare global {
@@ -79,7 +82,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
+function isMissingTableError(
+  error: { code?: string; message?: string } | null
+): boolean {
   if (!error) return false;
   const code = error.code || "";
   const msg = (error.message || "").toLowerCase();
@@ -172,12 +177,16 @@ function decryptSettingsForUser(
   return serializeSettings(JSON.parse(decrypted));
 }
 
-function usesSupabaseUserSettings(): boolean {
+function usesSupabaseUserSettingsTable(): boolean {
   return (
     !globalThis.__arun_supabase_user_settings_unavailable &&
     isSupabaseConfigured() &&
     hasSupabaseServiceRoleKey()
   );
+}
+
+function usesSupabaseAdminMetadata(): boolean {
+  return isSupabaseConfigured() && hasSupabaseServiceRoleKey();
 }
 
 async function withLocalUserSettingsLock<T>(fn: () => Promise<T>): Promise<T> {
@@ -233,6 +242,10 @@ export async function loadAISettings(
   }
 
   if (scope.mode === "guest") {
+    // Prefer encrypted HttpOnly session cookie (works across stateless Vercel serverless lambdas!)
+    if (scope.cookieSettings) {
+      return serializeSettings(scope.cookieSettings);
+    }
     const entry = getGuestSettingsMap().get(scope.guestId);
     if (!entry) return { ...EMPTY_SETTINGS, keys: {} };
     return {
@@ -242,7 +255,7 @@ export async function loadAISettings(
   }
 
   const { userId } = scope;
-  if (usesSupabaseUserSettings()) {
+  if (usesSupabaseUserSettingsTable()) {
     const supabase = getSupabaseAdmin();
     if (supabase) {
       const { data, error } = await supabase
@@ -259,13 +272,24 @@ export async function loadAISettings(
       if (isMissingTableError(error)) {
         globalThis.__arun_supabase_user_settings_unavailable = true;
         console.warn(
-          "Tabel user_ai_settings belum tersedia di Supabase; beralih ke penyimpanan terenkripsi lokal."
+          "Tabel user_ai_settings belum dimigrasi; menggunakan Supabase Auth app_metadata terenkripsi."
         );
       } else {
-        throw new Error(
-          "Gagal membaca pengaturan AI pengguna. Pastikan schema.sql terbaru telah diterapkan."
-        );
+        throw new Error("Gagal membaca pengaturan AI pengguna.");
       }
+    }
+  }
+
+  // Zero-migration Vercel-safe persistent storage via Supabase Auth app_metadata
+  if (usesSupabaseAdminMetadata()) {
+    const supabase = getSupabaseAdmin();
+    if (supabase) {
+      const { data, error } = await supabase.auth.admin.getUserById(userId);
+      const encrypted = data?.user?.app_metadata?.arun_ai_settings;
+      if (!error && typeof encrypted === "string" && encrypted) {
+        return decryptSettingsForUser(encrypted, userId);
+      }
+      return { ...EMPTY_SETTINGS, keys: {} };
     }
   }
 
@@ -280,7 +304,7 @@ export async function loadAISettings(
 export async function saveAISettings(
   settings: StoredAISettings,
   scope: AISettingsScope
-): Promise<void> {
+): Promise<StoredAISettings> {
   const normalized = serializeSettings(settings);
 
   if (scope.mode === "guest") {
@@ -288,13 +312,13 @@ export async function saveAISettings(
       settings: normalized,
       updatedAt: Date.now(),
     });
-    return;
+    return normalized;
   }
 
   const { userId } = scope;
   const payload = encryptSettingsForUser(normalized, userId);
 
-  if (usesSupabaseUserSettings()) {
+  if (usesSupabaseUserSettingsTable()) {
     const supabase = getSupabaseAdmin();
     if (supabase) {
       const { error } = await supabase.from("user_ai_settings").upsert(
@@ -305,17 +329,39 @@ export async function saveAISettings(
         },
         { onConflict: "user_id" }
       );
-      if (!error) return;
+      if (!error) return normalized;
       if (isMissingTableError(error)) {
         globalThis.__arun_supabase_user_settings_unavailable = true;
         console.warn(
-          "Tabel user_ai_settings belum tersedia di Supabase; menyimpan terenkripsi lokal."
+          "Tabel user_ai_settings belum dimigrasi; menyimpan terenkripsi di Supabase Auth app_metadata."
         );
       } else {
-        throw new Error(
-          "Gagal menyimpan pengaturan AI pengguna. Pastikan schema.sql terbaru telah diterapkan."
-        );
+        throw new Error("Gagal menyimpan pengaturan AI pengguna.");
       }
+    }
+  }
+
+  if (usesSupabaseAdminMetadata()) {
+    const supabase = getSupabaseAdmin();
+    if (supabase) {
+      const { data, error: getErr } =
+        await supabase.auth.admin.getUserById(userId);
+      if (getErr || !data?.user) {
+        throw new Error("Akun pengguna tidak ditemukan.");
+      }
+      const { error: updErr } = await supabase.auth.admin.updateUserById(
+        userId,
+        {
+          app_metadata: {
+            ...(data.user.app_metadata || {}),
+            arun_ai_settings: payload,
+          },
+        }
+      );
+      if (updErr) {
+        throw new Error("Gagal menyimpan API key pengguna.");
+      }
+      return normalized;
     }
   }
 
@@ -324,6 +370,7 @@ export async function saveAISettings(
     map[userId] = payload;
     await writeLocalSettingsMap(map);
   });
+  return normalized;
 }
 
 /**

@@ -140,13 +140,16 @@ export async function GET(request: Request) {
       }
 
       const otpCode = generateSixDigitOtp();
-      const otpHash = hashOtpCode(profile.email, "login", otpCode);
-      await sendVerificationOtpEmail({
+      const delivery = await sendVerificationOtpEmail({
         to: profile.email,
         code: otpCode,
         purpose: "login",
         displayName: existingUser.display_name,
       });
+      const otpHash =
+        delivery.provider === "supabase"
+          ? "supabase_otp"
+          : hashOtpCode(profile.email, "login", otpCode);
 
       const challenge = await createOtpChallenge({
         email: profile.email,
@@ -165,7 +168,6 @@ export async function GET(request: Request) {
 
     // Brand-new user via Google OAuth: verify 6-digit OTP & set account password (for AI Settings)
     const otpCode = generateSixDigitOtp();
-    const otpHash = hashOtpCode(profile.email, "google_oauth_signup", otpCode);
     const pendingPayload = encryptAuthBlob(
       {
         email: profile.email,
@@ -176,12 +178,16 @@ export async function GET(request: Request) {
       `otp:google_oauth_signup:${profile.email}`
     );
 
-    await sendVerificationOtpEmail({
+    const delivery = await sendVerificationOtpEmail({
       to: profile.email,
       code: otpCode,
       purpose: "google_oauth_signup",
       displayName: profile.name,
     });
+    const otpHash =
+      delivery.provider === "supabase"
+        ? "supabase_otp"
+        : hashOtpCode(profile.email, "google_oauth_signup", otpCode);
 
     const challenge = await createOtpChallenge({
       email: profile.email,

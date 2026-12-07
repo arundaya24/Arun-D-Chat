@@ -116,14 +116,17 @@ export async function POST(request: Request) {
 
     const targetEmail = user.google_email || user.email;
     const code = generateSixDigitOtp();
-    const codeHash = hashOtpCode(targetEmail, "login", code);
 
-    await sendVerificationOtpEmail({
+    const delivery = await sendVerificationOtpEmail({
       to: targetEmail,
       code,
       purpose: "login",
       displayName: user.display_name,
     });
+    const codeHash =
+      delivery.provider === "supabase"
+        ? "supabase_otp"
+        : hashOtpCode(targetEmail, "login", code);
 
     const challenge = await createOtpChallenge({
       email: targetEmail,

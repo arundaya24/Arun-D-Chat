@@ -92,7 +92,6 @@ export async function POST(request: Request) {
 
     const passwordHash = hashPassword(password);
     const code = generateSixDigitOtp();
-    const codeHash = hashOtpCode(emailCheck.normalizedEmail, "register", code);
     const pendingPayload = encryptAuthBlob(
       {
         email: emailCheck.normalizedEmail,
@@ -103,12 +102,16 @@ export async function POST(request: Request) {
     );
 
     // Send 6-digit OTP BEFORE persisting challenge so invalid/undeliverable config fails cleanly
-    await sendVerificationOtpEmail({
+    const delivery = await sendVerificationOtpEmail({
       to: emailCheck.normalizedEmail,
       code,
       purpose: "register",
       displayName: rawDisplayName,
     });
+    const codeHash =
+      delivery.provider === "supabase"
+        ? "supabase_otp"
+        : hashOtpCode(emailCheck.normalizedEmail, "register", code);
 
     const challenge = await createOtpChallenge({
       email: emailCheck.normalizedEmail,

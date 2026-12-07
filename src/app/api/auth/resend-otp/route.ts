@@ -63,15 +63,18 @@ export async function POST(request: Request) {
     }
 
     const newCode = generateSixDigitOtp();
-    const newHash = hashOtpCode(challenge.email, challenge.purpose, newCode);
 
-    await sendVerificationOtpEmail({
+    const delivery = await sendVerificationOtpEmail({
       to: challenge.email,
       code: newCode,
       purpose: challenge.purpose,
     });
+    const newHash =
+      delivery.provider === "supabase"
+        ? "supabase_otp"
+        : hashOtpCode(challenge.email, challenge.purpose, newCode);
 
-    await updateOtpChallenge(challenge.id, {
+    const nextChallengeId = await updateOtpChallenge(challenge.id, {
       code_hash: newHash,
       attempts: 0,
       created_at: new Date().toISOString(),
@@ -81,6 +84,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         success: true,
+        challengeId: nextChallengeId,
         maskedEmail: maskEmailAddress(challenge.email),
         expiresInSeconds: 600,
       },

@@ -115,11 +115,6 @@ export async function POST(request: Request) {
       }
 
       const code = generateSixDigitOtp();
-      const codeHash = hashOtpCode(
-        emailCheck.normalizedEmail,
-        "google_link",
-        code
-      );
       const pendingPayload = encryptAuthBlob(
         {
           userId: auth.session.userId,
@@ -128,12 +123,16 @@ export async function POST(request: Request) {
         `otp:google_link:${emailCheck.normalizedEmail}`
       );
 
-      await sendVerificationOtpEmail({
+      const delivery = await sendVerificationOtpEmail({
         to: emailCheck.normalizedEmail,
         code,
         purpose: "google_link",
         displayName: auth.session.user.displayName,
       });
+      const codeHash =
+        delivery.provider === "supabase"
+          ? "supabase_otp"
+          : hashOtpCode(emailCheck.normalizedEmail, "google_link", code);
 
       const challenge = await createOtpChallenge({
         email: emailCheck.normalizedEmail,
