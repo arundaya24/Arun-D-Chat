@@ -170,6 +170,14 @@ Jika Anda menghubungkan Supabase untuk fitur memori dan riwayat percakapan:
 3. Buka file `schema.sql` pada repositori ini, salin seluruh isinya, lalu jalankan query tersebut.
 4. Skema akan mengaktifkan ekstensi `vector`, tabel `chats`, `messages`, `memories` (dimensi vektor 768), tabel preferensi model dan tabel credential provider terenkripsi, indeks HNSW, serta fungsi pencarian RAG `match_memories`.
 
+Untuk deployment di Vercel:
+
+1. Pastikan repository dengan perubahan terbaru sudah di-push dan terhubung ke proyek Vercel.
+2. Di **Vercel → Project → Settings → Environment Variables**, tambahkan `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, dan `SUPABASE_SERVICE_ROLE_KEY` dari **Supabase → Project Settings → API**.
+3. Isi variabel untuk environment yang digunakan (Production, dan Preview jika diperlukan). `SUPABASE_SERVICE_ROLE_KEY` adalah rahasia server: jangan beri awalan `NEXT_PUBLIC_` dan jangan masukkan ke kode atau chat.
+4. Setelah variabel tersimpan, jalankan ulang deployment Vercel agar aplikasi memuat konfigurasi baru.
+5. Login dengan akun terdaftar untuk menyimpan chat dan memori lintas refresh/perangkat. Mode tamu bersifat sementara.
+
 *Catatan dimensi vektor:*
 - Default implementasi Google Gemini pada proyek ini menggunakan dimensi 768 (`outputDimensionality: 768`), sinkron dengan `schema.sql`.
 - Embedding OpenAI `text-embedding-3-small` dikonfigurasi ke 768 dimensi secara default agar cocok dengan skema. Jika mengubah `EMBEDDING_DIMENSIONS`, samakan dimensi kolom dan fungsi `match_memories`.

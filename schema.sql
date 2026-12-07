@@ -208,13 +208,17 @@ FOR EACH ROW
 EXECUTE FUNCTION update_updated_at_column();
 
 DROP POLICY IF EXISTS "Public / Service Access Conversations" ON public.conversations;
-CREATE POLICY "Public / Service Access Conversations" ON public.conversations FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Public / Service Access Conversations" ON public.conversations
+FOR ALL TO service_role USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Public / Service Access Chats" ON public.chats;
-CREATE POLICY "Public / Service Access Chats" ON public.chats FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Public / Service Access Chats" ON public.chats
+FOR ALL TO service_role USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Public / Service Access Messages" ON public.messages;
-CREATE POLICY "Public / Service Access Messages" ON public.messages FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Public / Service Access Messages" ON public.messages
+FOR ALL TO service_role USING (true) WITH CHECK (true);
 
 DROP POLICY IF EXISTS "Public / Service Access Memories" ON public.memories;
-CREATE POLICY "Public / Service Access Memories" ON public.memories FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Public / Service Access Memories" ON public.memories
+FOR ALL TO service_role USING (true) WITH CHECK (true);
