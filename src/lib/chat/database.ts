@@ -351,7 +351,10 @@ export async function searchUserConversations(
 
     const messageResponses = await Promise.all(messageQueries);
     for (const response of messageResponses) {
-      if (response.error) throw response.error;
+      if (response.error) {
+        console.warn("Pencarian pesan Supabase dilewati:", response.error.message);
+        continue;
+      }
       for (const message of response.data || []) {
         recordMatchingMessage(
           message.conversation_id,
@@ -598,23 +601,30 @@ export async function fetchConversationModelPreference(
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     if (supabase) {
-      const { data, error } = await supabase
-        .from("conversation_model_preferences")
-        .select("model_id, context_tokens, context_limit, usage_model_id")
-        .eq("conversation_id", conversationId)
-        .maybeSingle();
-      if (error) {
-        throw new Error(
-          "Gagal memuat model percakapan. Pastikan migrasi schema.sql sudah diterapkan."
+      try {
+        const { data, error } = await supabase
+          .from("conversation_model_preferences")
+          .select("model_id, context_tokens, context_limit, usage_model_id")
+          .eq("conversation_id", conversationId)
+          .maybeSingle();
+        if (error) {
+          console.warn(
+            "Gagal memuat model percakapan Supabase; memakai fallback lokal:",
+            error.message
+          );
+        } else if (data) {
+          return {
+            modelId: data.model_id,
+            usedTokens: data.context_tokens,
+            contextLimit: data.context_limit,
+            usageModelId: data.usage_model_id,
+          };
+        }
+      } catch (err) {
+        console.warn(
+          "Kesalahan memuat preferensi model Supabase:",
+          err instanceof Error ? err.message : "unknown"
         );
-      }
-      if (data) {
-        return {
-          modelId: data.model_id,
-          usedTokens: data.context_tokens,
-          contextLimit: data.context_limit,
-          usageModelId: data.usage_model_id,
-        };
       }
     }
   }
@@ -633,22 +643,30 @@ export async function saveConversationModelPreference(
   const supabase = getSupabaseAdmin();
   if (!supabase) return;
 
-  const { error } = await supabase
-    .from("conversation_model_preferences")
-    .upsert(
-      {
-        conversation_id: conversationId,
-        model_id: preference.modelId,
-        context_tokens: preference.usedTokens,
-        context_limit: preference.contextLimit,
-        usage_model_id: preference.usageModelId,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "conversation_id" }
-    );
-  if (error) {
-    throw new Error(
-      "Gagal menyimpan model percakapan. Pastikan migrasi schema.sql sudah diterapkan."
+  try {
+    const { error } = await supabase
+      .from("conversation_model_preferences")
+      .upsert(
+        {
+          conversation_id: conversationId,
+          model_id: preference.modelId,
+          context_tokens: preference.usedTokens,
+          context_limit: preference.contextLimit,
+          usage_model_id: preference.usageModelId,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "conversation_id" }
+      );
+    if (error) {
+      console.warn(
+        "Gagal menyimpan model percakapan Supabase:",
+        error.message
+      );
+    }
+  } catch (err) {
+    console.warn(
+      "Kesalahan menyimpan preferensi model Supabase:",
+      err instanceof Error ? err.message : "unknown"
     );
   }
 }

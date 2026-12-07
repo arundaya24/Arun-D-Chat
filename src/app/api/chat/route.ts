@@ -125,8 +125,14 @@ async function retrieveMemoriesWithinTimeout(
 function errorStatus(error: unknown): number | null {
   if (typeof error !== "object" || error === null) return null;
   const record = error as Record<string, unknown>;
-  const status = record.statusCode || record.status;
-  return typeof status === "number" ? status : null;
+  const direct = record.statusCode ?? record.status;
+  if (typeof direct === "number") return direct;
+  if (record.cause && typeof record.cause === "object") {
+    const nested = record.cause as Record<string, unknown>;
+    const nestedStatus = nested.statusCode ?? nested.status;
+    if (typeof nestedStatus === "number") return nestedStatus;
+  }
+  return null;
 }
 
 function isRetryableProviderError(error: unknown): boolean {
@@ -154,18 +160,31 @@ function isRetryableProviderError(error: unknown): boolean {
 
 function publicProviderError(error: unknown): string {
   const status = errorStatus(error);
-  if (
-    error instanceof Error &&
-    /timeout|timed out|tidak merespons/i.test(error.message)
-  ) {
+  const rawMessage = error instanceof Error ? error.message : "";
+  if (/timeout|timed out|tidak merespons/i.test(rawMessage)) {
     return "Provider tidak merespons tepat waktu. Coba lagi atau pilih provider lain.";
   }
-  if (status === 429) return "Provider sedang membatasi permintaan. Coba lagi nanti.";
+  if (status === 429) return "Provider sedang membatasi permintaan / kuota habis (429). Coba lagi nanti atau pilih model lain.";
+  if (status === 402) {
+    return "Kredit/saldo provider habis atau membutuhkan billing aktif (402).";
+  }
   if (status === 401 || status === 403) {
-    return "Provider menolak kredensial atau akses model.";
+    return "Provider menolak API key atau akses ke model ini (401/403). Periksa API key Anda di Pengaturan.";
+  }
+  if (status === 404) {
+    return "Model tidak tersedia atau endpoint provider tidak ditemukan (404). Silakan pilih model lain.";
+  }
+  if (status === 400) {
+    if (/api.?key|invalid.+key|key.+invalid/i.test(rawMessage)) {
+      return "API key tidak valid menurut provider (400). Periksa kembali API key Anda di Pengaturan.";
+    }
+    if (/location|region|country|supported/i.test(rawMessage)) {
+      return "Model atau provider tidak mendukung wilayah/permintaan saat ini (400). Coba model lain.";
+    }
+    return "Permintaan tidak didukung oleh model ini (400). Coba pilih model lain.";
   }
   if (status && status >= 500) {
-    return "Provider sedang mengalami gangguan.";
+    return "Server provider AI sedang mengalami gangguan. Coba lagi atau ganti model.";
   }
   if (status === 408 || error instanceof TypeError) {
     return "Koneksi ke provider terputus.";
@@ -467,10 +486,35 @@ async function primeStream(
 
     const abortControl = createStreamAbortControl(parentSignal);
     try {
+      const fullSystemPrompt = `${system}\n\n${getResponseModeInstruction(responseMode)}`;
+      // Google Gemma models reject developer/systemInstruction in Gemini API (HTTP 400)
+      const isGemmaModel =
+        model.provider === "google" && /^gemma-/i.test(model.id);
+      let effectiveMessages: CoreMessage[] = messages;
+      if (isGemmaModel && messages.length > 0) {
+        const firstUserIdx = messages.findIndex((m) => m.role === "user");
+        if (firstUserIdx >= 0) {
+          const prefix = `[INSTRUKSI SISTEM]\n${fullSystemPrompt}\n\n[PESAN PENGGUNA]\n`;
+          effectiveMessages = messages.map((msg, idx): CoreMessage => {
+            if (idx !== firstUserIdx || msg.role !== "user") return msg;
+            if (typeof msg.content === "string") {
+              return { ...msg, content: `${prefix}${msg.content}` };
+            }
+            if (Array.isArray(msg.content)) {
+              return {
+                ...msg,
+                content: [{ type: "text", text: prefix }, ...msg.content],
+              };
+            }
+            return msg;
+          });
+        }
+      }
+
       const result = await streamText({
         model: createChatModel(model, apiKey, responseMode),
-        system: `${system}\n\n${getResponseModeInstruction(responseMode)}`,
-        messages,
+        ...(isGemmaModel ? {} : { system: fullSystemPrompt }),
+        messages: effectiveMessages,
         maxTokens: getResponseModeMaxTokens(model, responseMode),
         abortSignal: abortControl.signal,
         onFinish,
