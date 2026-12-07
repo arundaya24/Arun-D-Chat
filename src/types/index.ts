@@ -108,3 +108,28 @@ export interface ClientSystemContext {
   deviceOS?: string;
   browser?: string;
 }
+
+export type AuthMode = "user" | "guest";
+
+export interface PublicAuthUser {
+  id: string;
+  email: string;
+  displayName: string;
+  googleEmail: string | null;
+  googleLinked: boolean;
+  googleAvatarUrl: string | null;
+  emailVerified: boolean;
+  createdAt: string;
+}
+
+export interface AuthSessionResponse {
+  authenticated: boolean;
+  mode: AuthMode | null;
+  user: PublicAuthUser | null;
+  guest: {
+    guestId: string;
+    displayName: string;
+  } | null;
+  googleOAuthEnabled: boolean;
+  emailDeliveryConfigured: boolean;
+}

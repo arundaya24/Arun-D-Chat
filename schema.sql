@@ -69,6 +69,57 @@ CREATE TABLE IF NOT EXISTS public.ai_provider_settings (
     CONSTRAINT ai_provider_settings_singleton CHECK (id = 'global')
 );
 
+CREATE TABLE IF NOT EXISTS public.app_users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    google_sub TEXT UNIQUE,
+    google_email TEXT,
+    google_avatar_url TEXT,
+    email_verified BOOLEAN NOT NULL DEFAULT false,
+    failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+    locked_until TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_app_users_email ON public.app_users(email);
+CREATE INDEX IF NOT EXISTS idx_app_users_google_sub ON public.app_users(google_sub);
+
+CREATE TABLE IF NOT EXISTS public.auth_otps (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT NOT NULL,
+    purpose TEXT NOT NULL CHECK (purpose IN ('register', 'login', 'google_link', 'google_oauth_signup')),
+    code_hash TEXT NOT NULL,
+    pending_payload TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    expires_at TIMESTAMPTZ NOT NULL,
+    consumed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_otps_email_purpose ON public.auth_otps(email, purpose, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS public.auth_sessions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES public.app_users(id) ON DELETE CASCADE,
+    token_hash TEXT UNIQUE NOT NULL,
+    user_agent TEXT,
+    ip_address TEXT,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_token_hash ON public.auth_sessions(token_hash);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_id ON public.auth_sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS public.user_ai_settings (
+    user_id TEXT PRIMARY KEY,
+    encrypted_payload TEXT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
 CREATE TABLE IF NOT EXISTS public.memories (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id TEXT NOT NULL DEFAULT 'user_default_01',
@@ -144,7 +195,17 @@ ALTER TABLE public.chats ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.conversation_model_preferences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ai_provider_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.auth_otps ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.auth_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_ai_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.memories ENABLE ROW LEVEL SECURITY;
+
+DROP TRIGGER IF EXISTS trigger_update_app_users_updated_at ON public.app_users;
+CREATE TRIGGER trigger_update_app_users_updated_at
+BEFORE UPDATE ON public.app_users
+FOR EACH ROW
+EXECUTE FUNCTION update_updated_at_column();
 
 DROP POLICY IF EXISTS "Public / Service Access Conversations" ON public.conversations;
 CREATE POLICY "Public / Service Access Conversations" ON public.conversations FOR ALL USING (true) WITH CHECK (true);
