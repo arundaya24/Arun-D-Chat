@@ -399,12 +399,16 @@ export async function saveAISettings(
 }
 
 function getServerFallbackKey(provider: AIProvider): string | null {
-  if (provider !== "google") return null;
-  const raw = (process.env.GOOGLE_GENERATIVE_AI_API_KEY || "")
+  const envNameByProvider: Partial<Record<AIProvider, string | undefined>> = {
+    google: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+    groq: process.env.GROQ_API_KEY,
+    openrouter: process.env.OPENROUTER_API_KEY,
+  };
+  const raw = (envNameByProvider[provider] || "")
     .trim()
     .replace(/^['"]|['"]$/g, "")
     .trim();
-  if (!raw || /your_google|placeholder|example/i.test(raw)) {
+  if (!raw || /your_|placeholder|example/i.test(raw)) {
     return null;
   }
   return raw;
@@ -412,7 +416,7 @@ function getServerFallbackKey(provider: AIProvider): string | null {
 
 /**
  * Returns the user's own configured API key, or falls back to the server's
- * default Google API key for authenticated users when none is configured.
+ * default Google/Groq/OpenRouter API keys for authenticated users when none is configured.
  * Guest sessions remain isolated and never inherit server env keys.
  */
 export function getProviderKey(
