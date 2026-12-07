@@ -10,6 +10,7 @@ import {
   LogOut,
   Mail,
   ShieldCheck,
+  Trash2,
   Unlink,
   X,
 } from "lucide-react";
@@ -45,6 +46,9 @@ export function AccountSettingsModal({
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [deleteAccountPassword, setDeleteAccountPassword] = useState("");
+  const [deleteAccountConfirmation, setDeleteAccountConfirmation] =
+    useState("");
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -60,6 +64,8 @@ export function AccountSettingsModal({
       setCurrentPassword("");
       setNewPassword("");
       setConfirmNewPassword("");
+      setDeleteAccountPassword("");
+      setDeleteAccountConfirmation("");
       setStatusMessage(null);
       setErrorMessage(null);
       return;
@@ -214,6 +220,49 @@ export function AccountSettingsModal({
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : t("accountActionFailed")
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDeleteAccount = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
+    event.preventDefault();
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setBusyAction("delete-account");
+
+    try {
+      const res = await fetch("/api/auth/account/delete", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: deleteAccountPassword,
+          confirmation: deleteAccountConfirmation,
+        }),
+        cache: "no-store",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(
+          typeof data.error === "string"
+            ? data.error
+            : t("accountDeleteFailed")
+        );
+      }
+
+      try {
+        localStorage.removeItem("arun_personality_instructions");
+      } catch (error) {
+        console.warn("Gagal membersihkan preferensi lokal akun:", error);
+      }
+      onClose();
+      await onLogout(false);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : t("accountDeleteFailed")
       );
     } finally {
       setBusyAction(null);
@@ -463,6 +512,54 @@ export function AccountSettingsModal({
                       <Loader2 size={14} className="animate-spin" />
                     )}
                     <span>{t("accountUpdatePassword")}</span>
+                  </button>
+                </form>
+              </div>
+
+              <div className="account-section account-delete-section">
+                <h3>{t("accountDeleteTitle")}</h3>
+                <p className="account-section-desc">
+                  {t("accountDeleteDescription")}
+                </p>
+                <form
+                  className="account-inline-form"
+                  onSubmit={handleDeleteAccount}
+                >
+                  <input
+                    type="password"
+                    value={deleteAccountPassword}
+                    onChange={(event) =>
+                      setDeleteAccountPassword(event.target.value)
+                    }
+                    placeholder={t("accountCurrentPassword")}
+                    autoComplete="current-password"
+                    required
+                  />
+                  <label htmlFor="account-delete-confirmation">
+                    {t("accountDeleteConfirmationLabel")}
+                  </label>
+                  <input
+                    id="account-delete-confirmation"
+                    type="text"
+                    value={deleteAccountConfirmation}
+                    onChange={(event) =>
+                      setDeleteAccountConfirmation(event.target.value)
+                    }
+                    placeholder="HAPUS AKUN"
+                    autoComplete="off"
+                    required
+                  />
+                  <button
+                    type="submit"
+                    className="account-submit-btn is-danger"
+                    disabled={busyAction !== null}
+                  >
+                    {busyAction === "delete-account" ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Trash2 size={14} />
+                    )}
+                    <span>{t("accountDeleteButton")}</span>
                   </button>
                 </form>
               </div>

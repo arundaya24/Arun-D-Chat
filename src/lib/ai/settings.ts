@@ -398,6 +398,36 @@ export async function saveAISettings(
   return normalized;
 }
 
+export async function deleteUserAISettings(userId: string): Promise<void> {
+  if (!userId) {
+    throw new Error("ID pengguna wajib disertakan untuk menghapus pengaturan AI.");
+  }
+
+  if (usesSupabaseUserSettingsTable()) {
+    const supabase = getSupabaseAdmin();
+    if (supabase) {
+      const { error } = await supabase
+        .from("user_ai_settings")
+        .delete()
+        .eq("user_id", userId);
+      if (error && !isMissingTableError(error)) {
+        throw new Error("Gagal menghapus pengaturan API AI pengguna.");
+      }
+      if (error) {
+        globalThis.__arun_supabase_user_settings_unavailable = true;
+      }
+    }
+  }
+
+  await withLocalUserSettingsLock(async () => {
+    const map = await readLocalSettingsMap();
+    if (userId in map) {
+      delete map[userId];
+      await writeLocalSettingsMap(map);
+    }
+  });
+}
+
 function getServerFallbackKey(provider: AIProvider): string | null {
   const envNameByProvider: Partial<Record<AIProvider, string | undefined>> = {
     google: process.env.GOOGLE_GENERATIVE_AI_API_KEY,

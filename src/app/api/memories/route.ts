@@ -8,6 +8,7 @@ import {
   verifySameOrigin,
 } from "@/lib/auth/session";
 import { localMemoriesStore } from "@/lib/memory/store";
+import { deleteUserMemories } from "@/lib/memory/service";
 
 export async function GET(req: Request) {
   const auth = await requireRequestSession(req);
@@ -21,6 +22,12 @@ export async function GET(req: Request) {
 
   try {
     if (!isSupabaseConfigured()) {
+      if (process.env.VERCEL) {
+        return NextResponse.json(
+          { error: "Penyimpanan memori persisten belum dikonfigurasi." },
+          { status: 503, headers: { "Cache-Control": "no-store" } }
+        );
+      }
       return NextResponse.json({
         memories: localMemoriesStore.getMemories(userId),
         storage: "local",
@@ -29,10 +36,10 @@ export async function GET(req: Request) {
 
     const supabase = getSupabaseAdmin();
     if (!supabase) {
-      return NextResponse.json({
-        memories: localMemoriesStore.getMemories(userId),
-        storage: "local",
-      });
+      return NextResponse.json(
+        { error: "Penyimpanan Supabase tidak tersedia." },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     const { data, error } = await supabase
@@ -46,6 +53,12 @@ export async function GET(req: Request) {
         "Gagal membaca memori dari Supabase, beralih ke lokal:",
         error.message
       );
+      if (process.env.VERCEL) {
+        return NextResponse.json(
+          { error: "Gagal membaca memori dari penyimpanan persisten." },
+          { status: 503, headers: { "Cache-Control": "no-store" } }
+        );
+      }
       return NextResponse.json({
         memories: localMemoriesStore.getMemories(userId),
         storage: "local",
@@ -55,6 +68,12 @@ export async function GET(req: Request) {
     return NextResponse.json({ memories: data || [], storage: "supabase" });
   } catch (err: any) {
     console.warn("Peringatan pada GET /api/memories:", err.message);
+    if (process.env.VERCEL) {
+      return NextResponse.json(
+        { error: "Gagal membaca memori dari penyimpanan persisten." },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     return NextResponse.json({
       memories: localMemoriesStore.getMemories(userId),
       storage: "local",
@@ -112,37 +131,56 @@ export async function POST(req: Request) {
       getAISettingsScopeFromSession(auth.session)
     );
 
-    if (isSupabaseConfigured() && (await isEmbeddingConfigured(settings))) {
-      const supabase = getSupabaseAdmin();
-      if (supabase) {
-        try {
-          const embedding = await generateEmbedding(content.trim(), settings);
-
-          const { data, error } = await supabase
-            .from("memories")
-            .insert({
-              user_id: userId,
-              content: content.trim(),
-              category: resolvedCategory,
-              embedding,
-            })
-            .select()
-            .single();
-
-          if (!error && data) {
-            return NextResponse.json(
-              { memory: data, storage: "supabase" },
-              { status: 201 }
-            );
-          }
-          console.warn(
-            "Gagal menyimpan ke Supabase, menyimpan ke fallback lokal:",
-            error?.message
-          );
-        } catch (dbErr: any) {
-          console.warn("Error saat embedding/insert Supabase:", dbErr.message);
+    const supabase = isSupabaseConfigured() ? getSupabaseAdmin() : null;
+    if (supabase) {
+      let embedding: number[] | undefined;
+      try {
+        if (await isEmbeddingConfigured(settings)) {
+          embedding = await generateEmbedding(content.trim(), settings);
         }
+      } catch (error) {
+        console.warn(
+          "Gagal membuat embedding memori; menyimpan tanpa vektor:",
+          error instanceof Error ? error.message : "kesalahan tidak diketahui"
+        );
       }
+
+      const { data, error } = await supabase
+        .from("memories")
+        .insert({
+          user_id: userId,
+          content: content.trim(),
+          category: resolvedCategory,
+          ...(embedding ? { embedding } : {}),
+        })
+        .select()
+        .single();
+
+      if (error || !data) {
+        console.error("Gagal menyimpan memori ke Supabase:", error?.message);
+        if (process.env.VERCEL) {
+          return NextResponse.json(
+            { error: "Gagal menyimpan memori secara permanen." },
+            { status: 503, headers: { "Cache-Control": "no-store" } }
+          );
+        }
+      } else {
+        localMemoriesStore.addMemory({
+          id: data.id,
+          user_id: userId,
+          content: data.content,
+          category: data.category,
+        });
+        return NextResponse.json(
+          { memory: data, storage: "supabase" },
+          { status: 201 }
+        );
+      }
+    } else if (process.env.VERCEL) {
+      return NextResponse.json(
+        { error: "Penyimpanan memori persisten belum dikonfigurasi." },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     const localMemory = localMemoriesStore.addMemory({
@@ -187,20 +225,7 @@ export async function DELETE(req: Request) {
     const all = searchParams.get("all");
 
     if (all === "true" || all === "1") {
-      localMemoriesStore.clearMemories(userId);
-
-      if (isSupabaseConfigured()) {
-        const supabase = getSupabaseAdmin();
-        if (supabase) {
-          const { error } = await supabase
-            .from("memories")
-            .delete()
-            .eq("user_id", userId);
-          if (error) {
-            console.warn("Gagal mereset memori Supabase:", error.message);
-          }
-        }
-      }
+      await deleteUserMemories(userId);
 
       return NextResponse.json({
         success: true,
@@ -215,8 +240,6 @@ export async function DELETE(req: Request) {
       );
     }
 
-    const deletedLocal = localMemoriesStore.deleteMemory(id, userId);
-
     if (isSupabaseConfigured()) {
       const supabase = getSupabaseAdmin();
       if (supabase) {
@@ -226,10 +249,20 @@ export async function DELETE(req: Request) {
           .eq("id", id)
           .eq("user_id", userId);
         if (error) {
-          console.warn("Gagal menghapus memori dari database:", error.message);
+          throw new Error(
+            `Gagal menghapus memori dari database: ${error.message}`
+          );
         }
       }
-    } else if (!deletedLocal) {
+    } else if (process.env.VERCEL) {
+      return NextResponse.json(
+        { error: "Penyimpanan memori persisten belum dikonfigurasi." },
+        { status: 503, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const deletedLocal = localMemoriesStore.deleteMemory(id, userId);
+    if (!isSupabaseConfigured() && !deletedLocal) {
       return NextResponse.json(
         { error: "Memori tidak ditemukan atau tidak dimiliki oleh akun ini." },
         { status: 404 }

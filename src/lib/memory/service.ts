@@ -294,6 +294,33 @@ export async function retrieveRelevantMemories(
   return Array.from(finalMap.values());
 }
 
+export async function deleteUserMemories(userId: string): Promise<void> {
+  if (!userId) {
+    throw new Error("ID pengguna wajib disertakan untuk menghapus memori.");
+  }
+
+  if (isSupabaseConfigured()) {
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      throw new Error("Penyimpanan Supabase tidak tersedia.");
+    }
+
+    const { error } = await supabase
+      .from("memories")
+      .delete()
+      .eq("user_id", userId);
+    if (error) {
+      throw new Error(`Gagal menghapus memori pengguna: ${error.message}`);
+    }
+  } else if (process.env.VERCEL) {
+    throw new Error(
+      "Supabase harus dikonfigurasi agar data memori dapat dikelola di Vercel."
+    );
+  }
+
+  localMemoriesStore.clearMemories(userId);
+}
+
 export async function extractAndSaveMemories(
   userMessage: string,
   userId: string = "user_default_01",
@@ -348,13 +375,14 @@ Hasil JSON:`;
       .slice(0, 8);
 
     const supabaseConfigured = isSupabaseConfigured();
+    const supabase = supabaseConfigured ? getSupabaseAdmin() : null;
     let embeddingsConfigured = false;
-    if (supabaseConfigured) {
+    if (supabase) {
       try {
         embeddingsConfigured = await isEmbeddingConfigured(settings);
       } catch (error) {
         console.warn(
-          "Tidak dapat memeriksa konfigurasi embedding; memori disimpan lokal:",
+          "Tidak dapat memeriksa konfigurasi embedding; memori akan disimpan tanpa vektor:",
           error instanceof Error ? error.message : "kesalahan tidak diketahui"
         );
       }
@@ -375,32 +403,29 @@ Hasil JSON:`;
         category,
       });
 
-      if (!supabaseConfigured || !embeddingsConfigured) continue;
-      const supabase = getSupabaseAdmin();
       if (!supabase) continue;
 
       try {
-        const newEmbedding = await generateEmbedding(content, settings);
-        const { data: existingSimilar, error: matchError } = await supabase.rpc(
-          "match_memories",
-          {
-            query_embedding: newEmbedding,
-            match_threshold: 0.97,
-            match_count: 1,
-            p_user_id: userId,
+        let newEmbedding: number[] | undefined;
+        if (embeddingsConfigured) {
+          try {
+            newEmbedding = await generateEmbedding(content, settings);
+          } catch (error) {
+            console.warn(
+              "Gagal membuat embedding memori; menyimpan memori tanpa vektor:",
+              error instanceof Error ? error.message : "kesalahan tidak diketahui"
+            );
           }
-        );
+        }
 
-        if (matchError) {
-          console.warn("Pemeriksaan duplikat memori gagal:", matchError.message);
-        } else if (
-          existingSimilar?.some(
-            (memory: { content?: string; category?: string }) =>
-              memory.category === category &&
-              memory.content?.trim().toLocaleLowerCase() ===
-                content.toLocaleLowerCase()
-          )
-        ) {
+        const { data: existing, error: existingError } = await supabase
+          .from("memories")
+          .select("id")
+          .eq("user_id", userId)
+          .eq("category", category)
+          .eq("content", content)
+          .limit(1);
+        if (!existingError && existing?.length) {
           continue;
         }
 
@@ -408,14 +433,14 @@ Hasil JSON:`;
           user_id: userId,
           content,
           category,
-          embedding: newEmbedding,
+          ...(newEmbedding ? { embedding: newEmbedding } : {}),
         });
         if (error) {
-          console.warn("Gagal menyimpan memori ke Supabase:", error.message);
+          throw error;
         }
       } catch (error) {
         console.warn(
-          "Memori tetap disimpan lokal karena sinkronisasi Supabase gagal:",
+          "Memori tidak tersimpan secara persisten di Supabase:",
           error instanceof Error ? error.message : "kesalahan tidak diketahui"
         );
       }

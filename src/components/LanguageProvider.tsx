@@ -369,6 +369,12 @@ const translations = {
     accountUpdatePassword: "Simpan Password Baru",
     accountPasswordUpdated: "Password akun berhasil diperbarui.",
     accountActionFailed: "Permintaan gagal diproses.",
+    accountDeleteTitle: "Hapus akun secara permanen",
+    accountDeleteDescription:
+      "Tindakan ini menghapus akun, semua riwayat chat, memori, dan pengaturan API AI. Tindakan ini tidak dapat dibatalkan.",
+    accountDeleteConfirmationLabel: "Ketik HAPUS AKUN untuk melanjutkan",
+    accountDeleteButton: "Hapus akun permanen",
+    accountDeleteFailed: "Akun gagal dihapus.",
     accountGuestExplain:
       "Anda sedang menggunakan Mode Tamu. Riwayat chat dan API key sesi akan otomatis dihapus ketika tab atau aplikasi ditutup. Masuk dengan akun Google untuk menyimpan riwayat, memori, dan API key terenkripsi Anda.",
     accountSwitchToLogin: "Masuk / Daftar Akun Google",
@@ -736,6 +742,12 @@ const translations = {
     accountUpdatePassword: "Save New Password",
     accountPasswordUpdated: "Account password updated.",
     accountActionFailed: "Request could not be completed.",
+    accountDeleteTitle: "Permanently delete account",
+    accountDeleteDescription:
+      "This deletes your account, chat history, memories, and AI API settings. This action cannot be undone.",
+    accountDeleteConfirmationLabel: "Type HAPUS AKUN to continue",
+    accountDeleteButton: "Delete account permanently",
+    accountDeleteFailed: "Could not delete the account.",
     accountGuestExplain:
       "You are currently in Guest Mode. Chats and session API keys are deleted automatically when the tab or app closes. Sign in with a Google account to save history, memory, and encrypted API keys.",
     accountSwitchToLogin: "Sign In / Register Google Account",

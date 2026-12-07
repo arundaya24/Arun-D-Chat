@@ -890,3 +890,55 @@ export async function deleteAllUserSessions(
     }).catch(() => {});
   }
 }
+
+export async function deleteUserRecord(
+  userId: string,
+  email: string
+): Promise<void> {
+  const normalizedEmail = email.trim().toLowerCase();
+
+  if (canUseSupabaseAuthTables()) {
+    const supabase = getSupabaseAdmin();
+    if (supabase) {
+      const { error: otpError } = await supabase
+        .from("auth_otps")
+        .delete()
+        .eq("email", normalizedEmail);
+      if (otpError && !isMissingTableError(otpError)) {
+        throw new Error(`Gagal menghapus kode autentikasi: ${otpError.message}`);
+      }
+      if (otpError) markSupabaseAuthUnavailable(otpError.message);
+
+      const { error } = await supabase
+        .from("app_users")
+        .delete()
+        .eq("id", userId);
+      if (!error) return;
+      if (!isMissingTableError(error)) {
+        throw new Error(`Gagal menghapus akun: ${error.message}`);
+      }
+      markSupabaseAuthUnavailable(error.message);
+    }
+  }
+
+  if (canUseSupabaseAdminAuth()) {
+    const supabase = getSupabaseAdmin();
+    if (supabase) {
+      const { error } = await supabase.auth.admin.deleteUser(userId);
+      if (error) {
+        throw new Error(`Gagal menghapus akun Supabase: ${error.message}`);
+      }
+      return;
+    }
+  }
+
+  await withLocalAuthLock(async () => {
+    const store = await readLocalAuthFile();
+    store.users = store.users.filter((user) => user.id !== userId);
+    store.sessions = store.sessions.filter(
+      (session) => session.user_id !== userId
+    );
+    store.otps = store.otps.filter((otp) => otp.email !== normalizedEmail);
+    await writeLocalAuthFile(store);
+  });
+}

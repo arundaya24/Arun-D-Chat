@@ -5561,6 +5561,14 @@ html.light .account-action-btn.is-danger {
   cursor: not-allowed;
 }
 
+.account-delete-section h3 {
+  color: var(--color-danger);
+}
+
+.account-submit-btn.is-danger {
+  background: var(--color-danger);
+}
+
 .account-logout-row {
   display: flex;
   flex-wrap: wrap;
