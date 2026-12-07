@@ -10,6 +10,7 @@ import {
   attachUserSessionCookie,
   getClientIp,
   getRequestSession,
+  mergeUserRecord,
   verifySameOrigin,
 } from "@/lib/auth/session";
 import {
@@ -157,7 +158,7 @@ export async function POST(request: Request) {
       );
       await attachUserSessionCookie(
         response,
-        createdUser.id,
+        createdUser,
         request,
         createdUser.session_version || 1
       );
@@ -210,7 +211,7 @@ export async function POST(request: Request) {
       );
       await attachUserSessionCookie(
         response,
-        user.id,
+        user,
         request,
         user.session_version || 1
       );
@@ -244,7 +245,7 @@ export async function POST(request: Request) {
       );
       await attachUserSessionCookie(
         response,
-        updatedUser.id,
+        updatedUser,
         request,
         updatedUser.session_version || 1
       );
@@ -285,21 +286,28 @@ export async function POST(request: Request) {
         );
       }
 
-      const updated = await updateUserRecord(session.userId, {
+      const linkChanges = {
         email: pending.newEmail,
         google_email: pending.newEmail,
         google_sub: null,
         email_verified: true,
-      });
+      };
+      const updated = mergeUserRecord(
+        await updateUserRecord(session.userId, linkChanges),
+        session.userRecord,
+        linkChanges
+      );
 
       await updateOtpChallenge(challenge.id, { consumed_at: consumedAt });
-      return NextResponse.json(
+      const response = NextResponse.json(
         {
           verified: true,
-          user: updated ? toPublicAuthUser(updated) : session.user,
+          user: toPublicAuthUser(updated),
         },
         { headers: { "Cache-Control": "no-store" } }
       );
+      await attachUserSessionCookie(response, updated, request);
+      return response;
     }
 
     return NextResponse.json(

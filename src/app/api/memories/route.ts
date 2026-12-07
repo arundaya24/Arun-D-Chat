@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase";
 import { generateEmbedding, isEmbeddingConfigured } from "@/lib/ai/provider";
 import { loadAISettings } from "@/lib/ai/settings";
-import { requireRequestSession } from "@/lib/auth/session";
+import { getAISettingsScopeFromSession, requireRequestSession } from "@/lib/auth/session";
 import { localMemoriesStore } from "@/lib/memory/store";
 
 export async function GET(req: Request) {
@@ -97,7 +97,9 @@ export async function POST(req: Request) {
       ? category
       : "general";
 
-    const settings = await loadAISettings({ mode: "user", userId });
+    const settings = await loadAISettings(
+      getAISettingsScopeFromSession(auth.session)
+    );
 
     if (isSupabaseConfigured() && (await isEmbeddingConfigured(settings))) {
       const supabase = getSupabaseAdmin();

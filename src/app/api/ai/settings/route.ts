@@ -18,6 +18,8 @@ import {
 import { verifyPassword } from "@/lib/auth/crypto";
 import {
   attachGuestKeysCookie,
+  attachUserKeysCookie,
+  getAISettingsScopeFromSession,
   getClientIp,
   RequestAuthSession,
   requireRequestSession,
@@ -35,13 +37,21 @@ function providerFrom(value: unknown): AIProvider | null {
 }
 
 function scopeFromSession(session: RequestAuthSession): AISettingsScope {
-  return session.mode === "guest"
-    ? {
-        mode: "guest",
-        guestId: session.guestId,
-        cookieSettings: session.guestSettings,
-      }
-    : { mode: "user", userId: session.userId };
+  return getAISettingsScopeFromSession(session);
+}
+
+function attachSettingsCookie(
+  response: NextResponse,
+  request: Request,
+  session: RequestAuthSession,
+  saved: Awaited<ReturnType<typeof loadAISettings>>
+): void {
+  if (session.mode === "guest") {
+    attachGuestKeysCookie(response, request, session.guestId, saved);
+  } else {
+    // Keeps API keys consistent across stateless Vercel instances
+    attachUserKeysCookie(response, request, session.userId, saved);
+  }
 }
 
 async function authorize(
@@ -183,9 +193,7 @@ export async function PUT(request: Request) {
       { success: true, keySource: "stored" },
       { headers: { "Cache-Control": "no-store" } }
     );
-    if (auth.session.mode === "guest") {
-      attachGuestKeysCookie(response, request, auth.session.guestId, saved);
-    }
+    attachSettingsCookie(response, request, auth.session, saved);
     return response;
   } catch (error) {
     return NextResponse.json(
@@ -235,9 +243,7 @@ export async function PATCH(request: Request) {
       { settings: sanitizeSettings(saved, visibleModels) },
       { headers: { "Cache-Control": "no-store" } }
     );
-    if (auth.session.mode === "guest") {
-      attachGuestKeysCookie(response, request, auth.session.guestId, saved);
-    }
+    attachSettingsCookie(response, request, auth.session, saved);
     return response;
   } catch (error) {
     return NextResponse.json(
@@ -273,9 +279,7 @@ export async function DELETE(request: Request) {
       { success: true, keySource: getProviderKeySource(saved, provider) },
       { headers: { "Cache-Control": "no-store" } }
     );
-    if (auth.session.mode === "guest") {
-      attachGuestKeysCookie(response, request, auth.session.guestId, saved);
-    }
+    attachSettingsCookie(response, request, auth.session, saved);
     return response;
   } catch (error) {
     return NextResponse.json(

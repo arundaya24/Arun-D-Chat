@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
 import { PublicAuthUser } from "@/types";
-import type { StoredAISettings } from "@/lib/ai/settings";
+import type { AISettingsScope, StoredAISettings } from "@/lib/ai/settings";
 import {
   decryptAuthBlob,
   derivePurposeKey,
@@ -17,15 +17,34 @@ import {
   deleteSessionByTokenHash,
   findSessionByTokenHash,
   findUserById,
+  hasSharedPersistentUserStore,
   toPublicAuthUser,
 } from "./store";
 
 export const USER_SESSION_COOKIE = "arun_session";
+export const USER_KEYS_COOKIE = "arun_user_keys";
 export const GUEST_SESSION_COOKIE = "arun_guest";
 export const GUEST_KEYS_COOKIE = "arun_guest_keys";
 export const GOOGLE_OAUTH_COOKIE = "arun_google_oauth";
 const SESSION_DURATION_SECONDS = 7 * 24 * 60 * 60; // 7 days
 const STATELESS_SESSION_PREFIX = "v2.";
+const ENCRYPTED_SESSION_PREFIX = "v3.";
+const ENCRYPTED_SESSION_AAD = "arun-user-session:v3";
+
+interface EncryptedUserSessionSnapshot {
+  uid: string;
+  sid: string;
+  ver: number;
+  exp: number;
+  em: string;
+  dn: string;
+  ge: string | null;
+  gs: string | null;
+  ga: string | null;
+  ev: boolean;
+  ph: string;
+  ca: string;
+}
 
 export type RequestAuthSession =
   | {
@@ -34,6 +53,7 @@ export type RequestAuthSession =
       sessionId: string;
       user: PublicAuthUser;
       userRecord: AuthUserRecord;
+      userSettings: StoredAISettings | null;
     }
   | {
       mode: "guest";
@@ -42,6 +62,22 @@ export type RequestAuthSession =
       displayName: string;
       guestSettings: StoredAISettings | null;
     };
+
+export function getAISettingsScopeFromSession(
+  session: RequestAuthSession
+): AISettingsScope {
+  return session.mode === "guest"
+    ? {
+        mode: "guest",
+        guestId: session.guestId,
+        cookieSettings: session.guestSettings,
+      }
+    : {
+        mode: "user",
+        userId: session.userId,
+        cookieSettings: session.userSettings,
+      };
+}
 
 export function parseCookieHeader(
   cookieHeader: string | null
@@ -164,6 +200,102 @@ function verifyStatelessUserSession(
   }
 }
 
+function encryptStatelessUserSession(
+  userRecord: AuthUserRecord,
+  sid: string,
+  exp: number
+): string {
+  const snapshot: EncryptedUserSessionSnapshot = {
+    uid: userRecord.id,
+    sid,
+    ver: userRecord.session_version || 1,
+    exp,
+    em: userRecord.email,
+    dn: userRecord.display_name,
+    ge: userRecord.google_email,
+    gs: userRecord.google_sub,
+    ga: userRecord.google_avatar_url,
+    ev: userRecord.email_verified,
+    ph: userRecord.password_hash,
+    ca: userRecord.created_at,
+  };
+  return `${ENCRYPTED_SESSION_PREFIX}${encryptAuthBlob(snapshot, ENCRYPTED_SESSION_AAD)}`;
+}
+
+function decryptStatelessUserSession(
+  token: string
+): { snapshot: EncryptedUserSessionSnapshot; record: AuthUserRecord } | null {
+  if (!token.startsWith(ENCRYPTED_SESSION_PREFIX)) return null;
+  try {
+    const raw = token.slice(ENCRYPTED_SESSION_PREFIX.length);
+    const snapshot = decryptAuthBlob<EncryptedUserSessionSnapshot>(
+      raw,
+      ENCRYPTED_SESSION_AAD
+    );
+    if (
+      !snapshot ||
+      typeof snapshot.uid !== "string" ||
+      typeof snapshot.sid !== "string" ||
+      typeof snapshot.ver !== "number" ||
+      typeof snapshot.exp !== "number" ||
+      typeof snapshot.em !== "string" ||
+      typeof snapshot.dn !== "string" ||
+      typeof snapshot.ph !== "string" ||
+      snapshot.exp <= Date.now()
+    ) {
+      return null;
+    }
+    const now = new Date().toISOString();
+    const record: AuthUserRecord = {
+      id: snapshot.uid,
+      email: snapshot.em,
+      password_hash: snapshot.ph,
+      display_name: snapshot.dn,
+      google_sub: snapshot.gs ?? null,
+      google_email: snapshot.ge ?? snapshot.em,
+      google_avatar_url: snapshot.ga ?? null,
+      email_verified: Boolean(snapshot.ev),
+      failed_login_attempts: 0,
+      locked_until: null,
+      session_version: snapshot.ver,
+      created_at: snapshot.ca || now,
+      updated_at: now,
+    };
+    return { snapshot, record };
+  } catch {
+    return null;
+  }
+}
+
+export function readUserKeysFromCookies(
+  cookies: Record<string, string>,
+  userId: string
+): StoredAISettings | null {
+  const raw = cookies[USER_KEYS_COOKIE];
+  if (!raw || !userId) return null;
+  try {
+    return decryptAuthBlob<StoredAISettings>(raw, `user-keys:${userId}`);
+  } catch {
+    return null;
+  }
+}
+
+export function attachUserKeysCookie(
+  response: NextResponse,
+  request: Request,
+  userId: string,
+  settings: StoredAISettings
+): void {
+  const encrypted = encryptAuthBlob(settings, `user-keys:${userId}`);
+  response.cookies.set(USER_KEYS_COOKIE, encrypted, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isSecureRequest(request),
+    path: "/",
+    maxAge: SESSION_DURATION_SECONDS,
+  });
+}
+
 export function readGuestKeysFromCookies(
   cookies: Record<string, string>,
   guestId: string
@@ -201,7 +333,45 @@ export async function getRequestSession(
   const userToken = cookies[USER_SESSION_COOKIE];
   if (userToken) {
     try {
-      if (userToken.startsWith(STATELESS_SESSION_PREFIX)) {
+      if (userToken.startsWith(ENCRYPTED_SESSION_PREFIX)) {
+        const decrypted = decryptStatelessUserSession(userToken);
+        if (decrypted) {
+          // Prefer the live record only when the store is shared by all instances
+          // (enforces session_version revocation). On Vercel without Supabase the
+          // per-lambda /tmp copy may be missing or stale, so trust the encrypted snapshot.
+          const dbRecord = hasSharedPersistentUserStore()
+            ? await findUserById(decrypted.snapshot.uid)
+            : null;
+          if (dbRecord) {
+            if (
+              dbRecord.email_verified &&
+              (dbRecord.session_version || 1) === decrypted.snapshot.ver
+            ) {
+              return {
+                mode: "user",
+                userId: dbRecord.id,
+                sessionId: decrypted.snapshot.sid,
+                user: toPublicAuthUser(dbRecord),
+                userRecord: dbRecord,
+                userSettings: readUserKeysFromCookies(cookies, dbRecord.id),
+              };
+            }
+          } else if (decrypted.record.email_verified) {
+            // Cross-lambda fallback when no shared persistent DB is configured (e.g. Vercel without Supabase)
+            return {
+              mode: "user",
+              userId: decrypted.record.id,
+              sessionId: decrypted.snapshot.sid,
+              user: toPublicAuthUser(decrypted.record),
+              userRecord: decrypted.record,
+              userSettings: readUserKeysFromCookies(
+                cookies,
+                decrypted.record.id
+              ),
+            };
+          }
+        }
+      } else if (userToken.startsWith(STATELESS_SESSION_PREFIX)) {
         const verified = verifyStatelessUserSession(userToken);
         if (verified) {
           const userRecord = await findUserById(verified.uid);
@@ -216,6 +386,7 @@ export async function getRequestSession(
               sessionId: verified.sid,
               user: toPublicAuthUser(userRecord),
               userRecord,
+              userSettings: readUserKeysFromCookies(cookies, userRecord.id),
             };
           }
         }
@@ -231,6 +402,7 @@ export async function getRequestSession(
               sessionId: session.id,
               user: toPublicAuthUser(userRecord),
               userRecord,
+              userSettings: readUserKeysFromCookies(cookies, userRecord.id),
             };
           }
         }
@@ -285,10 +457,16 @@ export async function requireRequestSession(
 
 export async function attachUserSessionCookie(
   response: NextResponse,
-  userId: string,
+  userOrId: AuthUserRecord | string,
   request: Request,
-  sessionVersion = 1
+  sessionVersion?: number
 ): Promise<void> {
+  const userRecord =
+    typeof userOrId === "string" ? await findUserById(userOrId) : userOrId;
+  const userId = typeof userOrId === "string" ? userOrId : userOrId.id;
+  const resolvedVersion =
+    sessionVersion ?? userRecord?.session_version ?? 1;
+
   const rawToken = generateSessionToken();
   const tokenHash = hashToken(rawToken);
   const expiresMs = Date.now() + SESSION_DURATION_SECONDS * 1000;
@@ -304,12 +482,18 @@ export async function attachUserSessionCookie(
 
   const cookieValue = dbSession
     ? rawToken
-    : signStatelessUserSession({
-        uid: userId,
-        sid: randomUUID(),
-        ver: sessionVersion,
-        exp: expiresMs,
-      });
+    : userRecord
+      ? encryptStatelessUserSession(
+          { ...userRecord, session_version: resolvedVersion },
+          randomUUID(),
+          expiresMs
+        )
+      : signStatelessUserSession({
+          uid: userId,
+          sid: randomUUID(),
+          ver: resolvedVersion,
+          exp: expiresMs,
+        });
 
   const secure = isSecureRequest(request);
   response.cookies.set(USER_SESSION_COOKIE, cookieValue, {
@@ -333,6 +517,23 @@ export async function attachUserSessionCookie(
     path: "/",
     maxAge: 0,
   });
+}
+
+/**
+ * Resolve the up-to-date user record after an update. When the per-instance store
+ * has no copy (Vercel without Supabase), merge the changes onto the session snapshot.
+ */
+export function mergeUserRecord(
+  updated: AuthUserRecord | null,
+  current: AuthUserRecord,
+  changes: Partial<AuthUserRecord>
+): AuthUserRecord {
+  if (updated) return updated;
+  return {
+    ...current,
+    ...changes,
+    updated_at: new Date().toISOString(),
+  };
 }
 
 export function attachGuestSessionCookie(
@@ -363,6 +564,13 @@ export function attachGuestSessionCookie(
     path: "/",
     maxAge: 0,
   });
+  response.cookies.set(USER_KEYS_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure,
+    path: "/",
+    maxAge: 0,
+  });
 
   return { guestId, displayName };
 }
@@ -373,12 +581,17 @@ export async function clearAllAuthCookies(
 ): Promise<void> {
   const cookies = parseCookieHeader(request.headers.get("cookie"));
   const userToken = cookies[USER_SESSION_COOKIE];
-  if (userToken && !userToken.startsWith(STATELESS_SESSION_PREFIX)) {
+  if (
+    userToken &&
+    !userToken.startsWith(STATELESS_SESSION_PREFIX) &&
+    !userToken.startsWith(ENCRYPTED_SESSION_PREFIX)
+  ) {
     await deleteSessionByTokenHash(hashToken(userToken)).catch(() => {});
   }
   const secure = isSecureRequest(request);
   for (const name of [
     USER_SESSION_COOKIE,
+    USER_KEYS_COOKIE,
     GUEST_SESSION_COOKIE,
     GUEST_KEYS_COOKIE,
     GOOGLE_OAUTH_COOKIE,

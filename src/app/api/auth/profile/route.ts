@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import {
   attachGuestSessionCookie,
+  attachUserSessionCookie,
+  mergeUserRecord,
   requireRequestSession,
   verifySameOrigin,
 } from "@/lib/auth/session";
@@ -51,21 +53,22 @@ export async function PATCH(request: Request) {
     return response;
   }
 
-  const updated = await updateUserRecord(auth.session.userId, {
-    display_name: displayName,
-  });
-  if (!updated) {
-    return NextResponse.json(
-      { error: "Akun tidak ditemukan." },
-      { status: 404 }
-    );
-  }
+  const updated = mergeUserRecord(
+    await updateUserRecord(auth.session.userId, {
+      display_name: displayName,
+    }),
+    auth.session.userRecord,
+    { display_name: displayName }
+  );
 
-  return NextResponse.json(
+  const response = NextResponse.json(
     {
       mode: "user",
       user: toPublicAuthUser(updated),
     },
     { headers: { "Cache-Control": "no-store" } }
   );
+  // Refresh session snapshot so the new display name is used everywhere (incl. AI prompt)
+  await attachUserSessionCookie(response, updated, request);
+  return response;
 }

@@ -7,11 +7,13 @@ import {
 import {
   attachUserSessionCookie,
   getClientIp,
+  mergeUserRecord,
   requireRequestSession,
   verifySameOrigin,
 } from "@/lib/auth/session";
 import {
   deleteAllUserSessions,
+  findUserById,
   updateUserRecord,
 } from "@/lib/auth/store";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -74,12 +76,17 @@ export async function POST(request: Request) {
   }
 
   const nextSessionVersion = (auth.session.userRecord.session_version || 1) + 1;
-  await updateUserRecord(auth.session.userId, {
+  const passwordChanges = {
     password_hash: hashPassword(newPassword),
     failed_login_attempts: 0,
     locked_until: null,
     session_version: nextSessionVersion,
-  });
+  };
+  const updatedUser = mergeUserRecord(
+    await updateUserRecord(auth.session.userId, passwordChanges),
+    auth.session.userRecord,
+    passwordChanges
+  );
 
   // Revoke all other sessions when password changes for security
   await deleteAllUserSessions(auth.session.userId, auth.session.sessionId);
@@ -92,11 +99,12 @@ export async function POST(request: Request) {
     },
     { headers: { "Cache-Control": "no-store" } }
   );
+  const latest = (await findUserById(auth.session.userId)) || updatedUser;
   await attachUserSessionCookie(
     response,
-    auth.session.userId,
+    { ...latest, password_hash: passwordChanges.password_hash },
     request,
-    nextSessionVersion
+    latest.session_version || nextSessionVersion
   );
   return response;
 }

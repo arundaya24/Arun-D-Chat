@@ -21,6 +21,7 @@ import {
   StoredAISettings,
 } from "@/lib/ai/settings";
 import {
+  getAISettingsScopeFromSession,
   getClientIp,
   getRequestSession,
   requireRequestSession,
@@ -667,14 +668,7 @@ export async function GET(request: Request) {
         aiConfigured: false,
       });
     }
-    const scope: AISettingsScope =
-      session.mode === "guest"
-        ? {
-            mode: "guest",
-            guestId: session.guestId,
-            cookieSettings: session.guestSettings,
-          }
-        : { mode: "user", userId: session.userId };
+    const scope: AISettingsScope = getAISettingsScopeFromSession(session);
     const settings = await loadAISettings(scope);
     const catalog = await getAIModelCatalog(settings);
     return NextResponse.json({
@@ -697,13 +691,8 @@ export async function POST(req: Request) {
     const session = auth.session;
     const isGuestSession = session.mode === "guest";
     const userId = session.userId;
-    const settingsScope: AISettingsScope = isGuestSession
-      ? {
-          mode: "guest",
-          guestId: session.guestId,
-          cookieSettings: session.guestSettings,
-        }
-      : { mode: "user", userId: session.userId };
+    const settingsScope: AISettingsScope =
+      getAISettingsScopeFromSession(session);
 
     const ip = getClientIp(req);
     const rateCheck = checkRateLimit(`${userId}:${ip}`, 30, 60 * 1000);

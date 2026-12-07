@@ -106,6 +106,15 @@ function canUseSupabaseAdminAuth(): boolean {
   return isSupabaseConfigured() && hasSupabaseServiceRoleKey();
 }
 
+/**
+ * True when user records live in a store shared by every server instance
+ * (Supabase, or the single local `.data/` file outside Vercel).
+ * On Vercel without Supabase, `/tmp` is per-lambda and NOT authoritative.
+ */
+export function hasSharedPersistentUserStore(): boolean {
+  return canUseSupabaseAdminAuth() || !process.env.VERCEL;
+}
+
 function isMissingTableError(
   error: { code?: string; message?: string } | null
 ): boolean {

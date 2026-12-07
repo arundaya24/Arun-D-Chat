@@ -9,7 +9,11 @@ import {
   getProviderKey,
   loadAISettings,
 } from "@/lib/ai/settings";
-import { getClientIp, requireRequestSession } from "@/lib/auth/session";
+import {
+  getAISettingsScopeFromSession,
+  getClientIp,
+  requireRequestSession,
+} from "@/lib/auth/session";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -26,14 +30,7 @@ export async function GET(request: Request) {
   const auth = await requireRequestSession(request);
   if (!auth.ok) return auth.response;
 
-  const scope: AISettingsScope =
-    auth.session.mode === "guest"
-      ? {
-          mode: "guest",
-          guestId: auth.session.guestId,
-          cookieSettings: auth.session.guestSettings,
-        }
-      : { mode: "user", userId: auth.session.userId };
+  const scope: AISettingsScope = getAISettingsScopeFromSession(auth.session);
 
   try {
     const settings = await loadAISettings(scope);

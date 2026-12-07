@@ -16,9 +16,11 @@ import {
   resolveAppOrigin,
 } from "@/lib/auth/google-oauth";
 import {
+  attachUserSessionCookie,
   getRequestSession,
   GOOGLE_OAUTH_COOKIE,
   isSecureRequest,
+  mergeUserRecord,
   parseCookieHeader,
 } from "@/lib/auth/session";
 import {
@@ -113,17 +115,24 @@ export async function GET(request: Request) {
         return redirectWithError("Email Google ini sudah digunakan akun lain.");
       }
 
-      await updateUserRecord(session.userId, {
+      const oauthLinkChanges = {
         email: profile.email,
         google_sub: profile.sub,
         google_email: profile.email,
         google_avatar_url: profile.picture,
         email_verified: true,
-      });
+      };
+      const linkedUser = mergeUserRecord(
+        await updateUserRecord(session.userId, oauthLinkChanges),
+        session.userRecord,
+        oauthLinkChanges
+      );
 
       const okUrl = new URL("/", origin);
       okUrl.searchParams.set("accountNotice", "google-linked");
-      return clearCookie(NextResponse.redirect(okUrl));
+      const okResponse = clearCookie(NextResponse.redirect(okUrl));
+      await attachUserSessionCookie(okResponse, linkedUser, request);
+      return okResponse;
     }
 
     // Login or Register via Google OAuth — ALWAYS require 6-digit email OTP verification!

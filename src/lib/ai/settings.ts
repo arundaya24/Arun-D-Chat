@@ -21,7 +21,11 @@ export interface StoredAISettings {
 }
 
 export type AISettingsScope =
-  | { mode: "user"; userId: string }
+  | {
+      mode: "user";
+      userId: string;
+      cookieSettings?: StoredAISettings | null;
+    }
   | {
       mode: "guest";
       guestId: string;
@@ -292,6 +296,12 @@ export async function loadAISettings(
       }
       return { ...EMPTY_SETTINGS, keys: {} };
     }
+  }
+
+  // When no persistent Supabase backend is configured (e.g. Vercel stateless lambdas),
+  // prefer the encrypted HttpOnly cookie synced on every save/delete so all lambdas stay consistent.
+  if (scope.cookieSettings) {
+    return serializeSettings(scope.cookieSettings);
   }
 
   return withLocalUserSettingsLock(async () => {

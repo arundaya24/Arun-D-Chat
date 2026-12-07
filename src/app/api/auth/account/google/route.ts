@@ -12,7 +12,9 @@ import {
   validateGoogleEmailAddress,
 } from "@/lib/auth/email";
 import {
+  attachUserSessionCookie,
   getClientIp,
+  mergeUserRecord,
   requireRequestSession,
   verifySameOrigin,
 } from "@/lib/auth/session";
@@ -63,17 +65,21 @@ export async function POST(request: Request) {
     const action = typeof body.action === "string" ? body.action : "";
 
     if (action === "unlink-oauth") {
-      const updated = await updateUserRecord(auth.session.userId, {
-        google_sub: null,
-        google_avatar_url: null,
-      });
-      return NextResponse.json(
+      const unlinkChanges = { google_sub: null, google_avatar_url: null };
+      const updated = mergeUserRecord(
+        await updateUserRecord(auth.session.userId, unlinkChanges),
+        auth.session.userRecord,
+        unlinkChanges
+      );
+      const response = NextResponse.json(
         {
           success: true,
-          user: updated ? toPublicAuthUser(updated) : auth.session.user,
+          user: toPublicAuthUser(updated),
         },
         { headers: { "Cache-Control": "no-store" } }
       );
+      await attachUserSessionCookie(response, updated, request);
+      return response;
     }
 
     if (action === "request-email-change") {
