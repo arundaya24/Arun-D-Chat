@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { AIModelOption, AIProvider } from "@/types";
-import { AI_PROVIDERS, loadAISettings, saveAISettings, verifyAISettingsPassword, hasAISettingsPassword, getProviderKey, getProviderKeySource } from "@/lib/ai/settings";
+import {
+  AI_PROVIDERS,
+  AISettingsScope,
+  getProviderKey,
+  getProviderKeySource,
+  loadAISettings,
+  saveAISettings,
+} from "@/lib/ai/settings";
 import {
   getAIModelCatalog,
   getDefaultModelOption,
@@ -8,6 +15,13 @@ import {
   testProviderConnection,
   VISIBLE_AI_PROVIDERS,
 } from "@/lib/ai/models";
+import { verifyPassword } from "@/lib/auth/crypto";
+import {
+  getClientIp,
+  RequestAuthSession,
+  requireRequestSession,
+  verifySameOrigin,
+} from "@/lib/auth/session";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -19,30 +33,68 @@ function providerFrom(value: unknown): AIProvider | null {
     : null;
 }
 
-function authorize(request: Request): NextResponse | null {
-  if (!hasAISettingsPassword()) {
-    return NextResponse.json(
-      { error: "AI_SETTINGS_PASSWORD belum dikonfigurasi di environment." },
-      { status: 503, headers: { "Cache-Control": "no-store" } }
-    );
+function scopeFromSession(session: RequestAuthSession): AISettingsScope {
+  return session.mode === "guest"
+    ? { mode: "guest", guestId: session.guestId }
+    : { mode: "user", userId: session.userId };
+}
+
+async function authorize(
+  request: Request
+): Promise<
+  | { ok: true; session: RequestAuthSession; scope: AISettingsScope }
+  | { ok: false; response: NextResponse }
+> {
+  if (request.method !== "GET" && !verifySameOrigin(request)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Permintaan lintas asal ditolak." },
+        { status: 403, headers: { "Cache-Control": "no-store" } }
+      ),
+    };
   }
 
-  const ip = request.headers.get("x-forwarded-for") || "anonymous_client";
-  const limit = checkRateLimit(`ai-settings:${ip}`, 12, 60 * 1000);
+  const auth = await requireRequestSession(request);
+  if (!auth.ok) return auth;
+
+  const { session } = auth;
+  const scope = scopeFromSession(session);
+
+  // Guest mode uses volatile session-only API keys (no registered account password).
+  if (session.mode === "guest") {
+    return { ok: true, session, scope };
+  }
+
+  const ip = getClientIp(request);
+  const limit = checkRateLimit(
+    `ai-settings:${session.userId}:${ip}`,
+    15,
+    60 * 1000
+  );
   if (!limit.allowed) {
-    return NextResponse.json(
-      { error: "Terlalu banyak percobaan. Coba lagi sebentar." },
-      { status: 429, headers: { "Cache-Control": "no-store" } }
-    );
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Terlalu banyak percobaan. Coba lagi sebentar." },
+        { status: 429, headers: { "Cache-Control": "no-store" } }
+      ),
+    };
   }
 
-  if (!verifyAISettingsPassword(request.headers.get("x-ai-settings-password") || "")) {
-    return NextResponse.json(
-      { error: "Password pengaturan AI salah." },
-      { status: 401, headers: { "Cache-Control": "no-store" } }
-    );
+  const candidatePassword =
+    request.headers.get("x-ai-settings-password") || "";
+  if (!verifyPassword(candidatePassword, session.userRecord.password_hash)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Password akun Anda salah." },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      ),
+    };
   }
-  return null;
+
+  return { ok: true, session, scope };
 }
 
 function sanitizeSettings(
@@ -55,27 +107,30 @@ function sanitizeSettings(
       configured: Boolean(getProviderKey(settings, provider)),
       keySource: getProviderKeySource(settings, provider),
     })),
-    defaultModelId: getDefaultModelOption(
-      models,
-      settings.defaultModelId
-    )?.id || null,
+    defaultModelId:
+      getDefaultModelOption(models, settings.defaultModelId)?.id || null,
     fallbackEnabled: settings.fallbackEnabled,
   };
 }
 
 export async function GET(request: Request) {
-  const unauthorized = authorize(request);
-  if (unauthorized) return unauthorized;
+  const auth = await authorize(request);
+  if (!auth.ok) return auth.response;
 
   try {
-    const settings = await loadAISettings();
+    const settings = await loadAISettings(auth.scope);
     const catalog = await getAIModelCatalog(settings);
-    const visibleModels = catalog.models.filter((model) =>
-      VISIBLE_AI_PROVIDERS.includes(model.provider) &&
-      isAIModelSelectable(model)
+    const visibleModels = catalog.models.filter(
+      (model) =>
+        VISIBLE_AI_PROVIDERS.includes(model.provider) &&
+        isAIModelSelectable(model)
     );
     return NextResponse.json(
-      { settings: sanitizeSettings(settings, visibleModels), models: visibleModels },
+      {
+        settings: sanitizeSettings(settings, visibleModels),
+        models: visibleModels,
+        mode: auth.session.mode,
+      },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
@@ -92,16 +147,16 @@ export async function GET(request: Request) {
 }
 
 export async function PUT(request: Request) {
-  const unauthorized = authorize(request);
-  if (unauthorized) return unauthorized;
+  const auth = await authorize(request);
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();
     const provider = providerFrom(body.provider);
     const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
-    if (!provider || provider === "google") {
+    if (!provider || !VISIBLE_AI_PROVIDERS.includes(provider)) {
       return NextResponse.json(
-        { error: "Provider key ini dikelola melalui environment." },
+        { error: "Provider tidak didukung." },
         { status: 400 }
       );
     }
@@ -116,9 +171,9 @@ export async function PUT(request: Request) {
       );
     }
 
-    const settings = await loadAISettings();
+    const settings = await loadAISettings(auth.scope);
     settings.keys[provider] = apiKey;
-    await saveAISettings(settings);
+    await saveAISettings(settings, auth.scope);
     return NextResponse.json(
       { success: true, keySource: "stored" },
       { headers: { "Cache-Control": "no-store" } }
@@ -127,9 +182,7 @@ export async function PUT(request: Request) {
     return NextResponse.json(
       {
         error:
-          error instanceof Error
-            ? error.message
-            : "Gagal menyimpan API key.",
+          error instanceof Error ? error.message : "Gagal menyimpan API key.",
       },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
@@ -137,12 +190,12 @@ export async function PUT(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const unauthorized = authorize(request);
-  if (unauthorized) return unauthorized;
+  const auth = await authorize(request);
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();
-    const settings = await loadAISettings();
+    const settings = await loadAISettings(auth.scope);
 
     if (typeof body.fallbackEnabled === "boolean") {
       settings.fallbackEnabled = body.fallbackEnabled;
@@ -164,7 +217,7 @@ export async function PATCH(request: Request) {
       settings.defaultModelId = selectedModel.id;
     }
 
-    await saveAISettings(settings);
+    await saveAISettings(settings, auth.scope);
     const catalog = await getAIModelCatalog(settings);
     const visibleModels = catalog.models.filter((model) =>
       VISIBLE_AI_PROVIDERS.includes(model.provider)
@@ -187,22 +240,22 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  const unauthorized = authorize(request);
-  if (unauthorized) return unauthorized;
+  const auth = await authorize(request);
+  if (!auth.ok) return auth.response;
 
   const { searchParams } = new URL(request.url);
   const provider = providerFrom(searchParams.get("provider"));
-  if (!provider || provider === "google") {
+  if (!provider || !VISIBLE_AI_PROVIDERS.includes(provider)) {
     return NextResponse.json(
-      { error: "Provider key ini dikelola melalui environment." },
+      { error: "Provider tidak didukung." },
       { status: 400 }
     );
   }
 
   try {
-    const settings = await loadAISettings();
+    const settings = await loadAISettings(auth.scope);
     delete settings.keys[provider];
-    await saveAISettings(settings);
+    await saveAISettings(settings, auth.scope);
     return NextResponse.json(
       { success: true, keySource: getProviderKeySource(settings, provider) },
       { headers: { "Cache-Control": "no-store" } }
@@ -211,9 +264,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json(
       {
         error:
-          error instanceof Error
-            ? error.message
-            : "Gagal menghapus API key.",
+          error instanceof Error ? error.message : "Gagal menghapus API key.",
       },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
@@ -221,8 +272,8 @@ export async function DELETE(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const unauthorized = authorize(request);
-  if (unauthorized) return unauthorized;
+  const auth = await authorize(request);
+  if (!auth.ok) return auth.response;
 
   try {
     const body = await request.json();
@@ -233,7 +284,7 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    const settings = await loadAISettings();
+    const settings = await loadAISettings(auth.scope);
     const modelCount = await testProviderConnection(provider, settings);
     return NextResponse.json(
       { success: true, modelCount },

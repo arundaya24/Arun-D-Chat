@@ -3,7 +3,7 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { embed } from "ai";
 import type { AIModelOption, AIResponseMode } from "@/types";
-import { getProviderKey, loadAISettings } from "@/lib/ai/settings";
+import { getProviderKey, StoredAISettings } from "@/lib/ai/settings";
 
 type ReasoningEffort = "low" | "medium" | "high";
 const OPENAI_REASONING_EFFORT_BY_MODE: Record<
@@ -128,23 +128,17 @@ export function getEnvironmentEmbeddingProvider():
   return null;
 }
 
-async function getEmbeddingProviderConfig(): Promise<{
+async function getEmbeddingProviderConfig(
+  settings?: StoredAISettings | null
+): Promise<{
   provider: "google" | "openai";
   apiKey: string;
 } | null> {
-  const environmentProvider = getEnvironmentEmbeddingProvider();
-  if (environmentProvider) {
-    const apiKey =
-      environmentProvider === "google"
-        ? process.env.GOOGLE_GENERATIVE_AI_API_KEY
-        : process.env.OPENAI_API_KEY;
-    if (apiKey) return { provider: environmentProvider, apiKey };
-  }
-
-  const settings = await loadAISettings();
-  for (const provider of ["google", "openai"] as const) {
-    const apiKey = getProviderKey(settings, provider);
-    if (apiKey) return { provider, apiKey };
+  if (settings) {
+    for (const provider of ["google", "openai"] as const) {
+      const apiKey = getProviderKey(settings, provider);
+      if (apiKey) return { provider, apiKey };
+    }
   }
   return null;
 }
@@ -153,8 +147,10 @@ export function isAIConfigured(): boolean {
   return getEnvironmentEmbeddingProvider() !== null;
 }
 
-export async function isEmbeddingConfigured(): Promise<boolean> {
-  return Boolean(await getEmbeddingProviderConfig());
+export async function isEmbeddingConfigured(
+  settings?: StoredAISettings | null
+): Promise<boolean> {
+  return Boolean(await getEmbeddingProviderConfig(settings));
 }
 
 export function getFastModel() {
@@ -192,11 +188,14 @@ function getEmbeddingModel(provider: "google" | "openai", apiKey: string) {
   });
 }
 
-export async function generateEmbedding(text: string): Promise<number[]> {
-  const providerConfig = await getEmbeddingProviderConfig();
+export async function generateEmbedding(
+  text: string,
+  settings?: StoredAISettings | null
+): Promise<number[]> {
+  const providerConfig = await getEmbeddingProviderConfig(settings);
   if (!providerConfig) {
     throw new Error(
-      "Embedding memori memerlukan provider Google atau OpenAI yang dikonfigurasi."
+      "Embedding memori memerlukan API key Google atau OpenAI milik pengguna."
     );
   }
   const { embedding } = await embed({

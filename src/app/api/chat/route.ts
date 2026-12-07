@@ -15,9 +15,16 @@ import {
   isVisionCapableModel,
 } from "@/lib/ai/models";
 import {
+  AISettingsScope,
   getProviderKey,
   loadAISettings,
+  StoredAISettings,
 } from "@/lib/ai/settings";
+import {
+  getClientIp,
+  getRequestSession,
+  requireRequestSession,
+} from "@/lib/auth/session";
 import { createChatModel } from "@/lib/ai/provider";
 import {
   retrieveRelevantMemories,
@@ -90,7 +97,8 @@ function isValidUUID(id: string): boolean {
 
 async function retrieveMemoriesWithinTimeout(
   query: string,
-  userId: string
+  userId: string,
+  settings?: StoredAISettings | null
 ): Promise<Awaited<ReturnType<typeof retrieveRelevantMemories>>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<
@@ -104,7 +112,7 @@ async function retrieveMemoriesWithinTimeout(
 
   try {
     return await Promise.race([
-      retrieveRelevantMemories(query, userId),
+      retrieveRelevantMemories(query, userId, 0.55, 12, settings),
       timeout,
     ]);
   } finally {
@@ -649,9 +657,21 @@ function createStreamResponse(
   });
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const settings = await loadAISettings();
+    const session = await getRequestSession(request);
+    if (!session) {
+      return NextResponse.json({
+        status: "active",
+        message: "API endpoint Arun-D'Chat aktif.",
+        aiConfigured: false,
+      });
+    }
+    const scope: AISettingsScope =
+      session.mode === "guest"
+        ? { mode: "guest", guestId: session.guestId }
+        : { mode: "user", userId: session.userId };
+    const settings = await loadAISettings(scope);
     const catalog = await getAIModelCatalog(settings);
     return NextResponse.json({
       status: "active",
@@ -668,8 +688,17 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const ip = req.headers.get("x-forwarded-for") || "anonymous_client";
-    const rateCheck = checkRateLimit(ip, 30, 60 * 1000);
+    const auth = await requireRequestSession(req);
+    if (!auth.ok) return auth.response;
+    const session = auth.session;
+    const isGuestSession = session.mode === "guest";
+    const userId = session.userId;
+    const settingsScope: AISettingsScope = isGuestSession
+      ? { mode: "guest", guestId: session.guestId }
+      : { mode: "user", userId: session.userId };
+
+    const ip = getClientIp(req);
+    const rateCheck = checkRateLimit(`${userId}:${ip}`, 30, 60 * 1000);
     if (!rateCheck.allowed) {
       return NextResponse.json(
         {
@@ -684,13 +713,19 @@ export async function POST(req: Request) {
     const {
       messages,
       chatId,
-      userId = "user_default_01",
       clientContext,
       editedMessage = false,
       modelId: requestedModelId,
       personalityInstructions: rawPersonalityInstructions,
       responseMode: rawResponseMode,
+      displayName: rawDisplayName,
     } = body;
+    const userDisplayName =
+      session.mode === "user"
+        ? session.user.displayName
+        : typeof rawDisplayName === "string" && rawDisplayName.trim()
+          ? sanitizeUnicode(rawDisplayName).trim().slice(0, 40)
+          : session.displayName;
     const responseMode = normalizeAIResponseMode(rawResponseMode);
 
     if (
@@ -939,12 +974,28 @@ export async function POST(req: Request) {
       );
     }
 
-    const settings = await loadAISettings();
+    const settings = await loadAISettings(settingsScope);
     const catalog = await getAIModelCatalog(settings);
-    const conversationPreference =
-      typeof chatId === "string" && isValidUUID(chatId)
-        ? await fetchConversationModelPreference(chatId)
-        : null;
+    const effectiveChatIdRaw = chatId || body.conversationId;
+    let verifiedChatId: string | null = null;
+    if (
+      !isGuestSession &&
+      typeof effectiveChatIdRaw === "string" &&
+      isValidUUID(effectiveChatIdRaw)
+    ) {
+      const existingChat = await fetchConversationById(effectiveChatIdRaw);
+      if (existingChat && existingChat.user_id !== userId) {
+        return NextResponse.json(
+          { error: "Anda tidak memiliki akses ke percakapan ini." },
+          { status: 403 }
+        );
+      }
+      verifiedChatId = effectiveChatIdRaw;
+    }
+
+    const conversationPreference = verifiedChatId
+      ? await fetchConversationModelPreference(verifiedChatId)
+      : null;
     const requestedId =
       typeof requestedModelId === "string"
         ? requestedModelId
@@ -1158,9 +1209,9 @@ export async function POST(req: Request) {
     const effectiveContext =
       clientContext || getClientSystemContext(userAgentHeader);
     const relevantMemories =
-      webUrls.length || shouldSearch || !userPrompt
+      isGuestSession || webUrls.length || shouldSearch || !userPrompt
         ? []
-        : await retrieveMemoriesWithinTimeout(userPrompt, userId);
+        : await retrieveMemoriesWithinTimeout(userPrompt, userId, settings);
     const imageInstructions = hasAnyImages
       ? "\n\nPengguna melampirkan gambar langsung ke dalam percakapan ini. Analisis isi gambar secara cermat dan akurat:\n1. Identifikasi objek, elemen visual, tata letak, dan konteks gambar.\n2. Baca seluruh teks yang terlihat dengan teliti (OCR), termasuk tulisan kecil, label UI, maupun pesan error.\n3. Jika gambar berupa screenshot kode atau terminal, periksa sintaks, struktur, bug, atau pesan kesalahan yang tampak.\n4. Jika gambar berupa diagram, bagan, tabel, atau flowchart, jelaskan alur dan hubungannya secara terstruktur.\n5. Jawab pertanyaan spesifik pengguna mengenai gambar; jangan mengarang detail yang buram/terpotong—jika kurang jelas, sampaikan dengan jujur."
       : "";
@@ -1181,7 +1232,8 @@ export async function POST(req: Request) {
     const systemPrompt = `${buildAugmentedSystemPrompt(
       relevantMemories,
       effectiveContext,
-      personalityInstructions
+      personalityInstructions,
+      userDisplayName
     )}\n\nAturan Tautan & Kejujuran: Jangan mengarang URL atau mengklaim telah memverifikasi tautan yang belum diperiksa atau tidak berasal dari hasil pencarian. Jika menyebut atau merekomendasikan sumber web/YouTube/dokumentasi yang URL-nya tersedia di konteks pencarian, selalu tampilkan sebagai hyperlink Markdown [Nama Sumber](URL_ASLI) beserta deskripsi singkat.${imageInstructions}${documentInstructions}${
       webInstructions
     }${searchInstructions}`;
@@ -1220,10 +1272,9 @@ export async function POST(req: Request) {
       return `${cleanText}${suffix}`.trim();
     };
 
-    const effectiveChatId = chatId || body.conversationId;
+    const effectiveChatId = isGuestSession ? null : verifiedChatId;
     if (
-      typeof effectiveChatId === "string" &&
-      isValidUUID(effectiveChatId) &&
+      effectiveChatId &&
       selectedModel.id !== conversationPreference?.modelId
     ) {
       await saveConversationModelPreference(effectiveChatId, {
@@ -1310,11 +1361,18 @@ export async function POST(req: Request) {
           }
         }
 
-        if (validText.length > 0 && userPrompt.trim().length > 0) {
+        if (
+          !isGuestSession &&
+          validText.length > 0 &&
+          userPrompt.trim().length > 0 &&
+          !hasCurrentDocuments &&
+          !hasAnyDocuments
+        ) {
           void extractAndSaveMemories(
             userPrompt,
             userId,
-            createChatModel(model, getProviderKey(settings, model.provider) || "")
+            createChatModel(model, getProviderKey(settings, model.provider) || ""),
+            settings
           ).catch((error) =>
             console.warn(
               "Gagal menjalankan ekstraksi memori:",

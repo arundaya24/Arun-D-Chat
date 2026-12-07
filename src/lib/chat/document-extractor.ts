@@ -6,7 +6,11 @@ import pdfParse from "pdf-parse";
 import readXlsxFile from "read-excel-file/node";
 import { createChatModel } from "@/lib/ai/provider";
 import { getAIModelCatalog, isVisionCapableModel } from "@/lib/ai/models";
-import { getProviderKey, loadAISettings } from "@/lib/ai/settings";
+import {
+  AISettingsScope,
+  getProviderKey,
+  loadAISettings,
+} from "@/lib/ai/settings";
 import { sanitizeUnicode } from "@/lib/utils";
 import {
   ChatDocumentAttachment,
@@ -593,13 +597,14 @@ function splitOcrTextIntoPageSections(ocrText: string): DocumentSectionInput[] {
 
 async function runScannedPdfOcrFallback(
   bytes: Uint8Array,
-  pageCount: number
+  pageCount: number,
+  settingsScope?: AISettingsScope | null
 ): Promise<{
   sections: DocumentSectionInput[];
   method: DocumentExtractionMethod;
 } | null> {
   try {
-    const settings = await loadAISettings();
+    const settings = await loadAISettings(settingsScope);
     const catalog = await getAIModelCatalog(settings);
     const googleKey = getProviderKey(settings, "google");
 
@@ -687,7 +692,10 @@ async function runScannedPdfOcrFallback(
   return null;
 }
 
-async function extractPdfSections(bytes: Uint8Array): Promise<{
+async function extractPdfSections(
+  bytes: Uint8Array,
+  settingsScope?: AISettingsScope | null
+): Promise<{
   sections: DocumentSectionInput[];
   unitLabel: string;
   extractionMethod: DocumentExtractionMethod;
@@ -742,7 +750,11 @@ async function extractPdfSections(bytes: Uint8Array): Promise<{
     };
   }
 
-  const ocrOutcome = await runScannedPdfOcrFallback(bytes, pageCount);
+  const ocrOutcome = await runScannedPdfOcrFallback(
+    bytes,
+    pageCount,
+    settingsScope
+  );
   if (ocrOutcome) {
     return {
       sections: ocrOutcome.sections,
@@ -774,6 +786,7 @@ export async function extractDocumentAttachment(params: {
   mimeType: string;
   bytes: Uint8Array;
   id?: string;
+  settingsScope?: AISettingsScope | null;
 }): Promise<ChatDocumentAttachment> {
   const cleanName = sanitizeUnicode(params.fileName).trim().slice(0, 180) || "dokumen";
   if (params.bytes.length === 0) {
@@ -832,7 +845,7 @@ export async function extractDocumentAttachment(params: {
       sections = res.sections;
       unitLabel = res.unitLabel;
     } else {
-      const res = await extractPdfSections(params.bytes);
+      const res = await extractPdfSections(params.bytes, params.settingsScope);
       sections = res.sections;
       unitLabel = res.unitLabel;
       extractionMethod = res.extractionMethod;

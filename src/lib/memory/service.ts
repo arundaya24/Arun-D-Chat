@@ -5,6 +5,7 @@ import {
   isAIConfigured,
   isEmbeddingConfigured,
 } from "@/lib/ai/provider";
+import type { StoredAISettings } from "@/lib/ai/settings";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase";
 import { localMemoriesStore } from "@/lib/memory/store";
 import { MemoryItem, ClientSystemContext } from "@/types";
@@ -28,9 +29,21 @@ function formatMemoryLine(memory: MemoryItem): string {
 export function buildAugmentedSystemPrompt(
   memories: MemoryItem[],
   context?: ClientSystemContext,
-  personalityInstructions = ""
+  personalityInstructions = "",
+  userDisplayName = ""
 ): string {
   const temporal = context || getClientSystemContext();
+  const cleanUserName = userDisplayName.trim().slice(0, 40);
+  const isGenericName =
+    !cleanUserName ||
+    /^(?:anda|you|tamu|guest|user|pengguna)$/i.test(cleanUserName);
+
+  const userIdentityBlock = !isGenericName
+    ? `\n\n[NAMA PENGGUNA AKTIF]:
+- Nama pengguna yang sedang berbicara denganmu adalah: "${cleanUserName}".
+- Gunakan nama ini sebagai identitas resmi pengguna saat ini sejak pesan pertama. Jika pengguna menanyakan "siapa nama saya?" atau kamu ingin menyapa pengguna secara natural, gunakan nama "${cleanUserName}".
+- Jangan pernah meminta pengguna memperkenalkan namanya ulang, dan utamakan nama ini di atas nama lama yang mungkin tersimpan di memori sebelumnya.`
+    : "";
 
   const temporalBlock = `[KONTEKS SISTEM & WAKTU NYATA]:
 - Hari saat ini: ${temporal.dayOfWeek}
@@ -100,14 +113,15 @@ Instruksi Persistensi Memori & Kepribadian:
 
 ${CODE_QUALITY_INSTRUCTIONS}
 
-${temporalBlock}${memoryBlock}${personalityBlock}`;
+${temporalBlock}${userIdentityBlock}${memoryBlock}${personalityBlock}`;
 }
 
 export async function retrieveRelevantMemories(
   query: string,
   userId: string = "user_default_01",
   threshold: number = 0.55,
-  limit: number = 12
+  limit: number = 12,
+  settings?: StoredAISettings | null
 ): Promise<MemoryItem[]> {
   let storedMemories: MemoryItem[] = [];
   let vectorMatched: MemoryItem[] = [];
@@ -129,9 +143,9 @@ export async function retrieveRelevantMemories(
           storedMemories = data as MemoryItem[];
         }
 
-        if (query.trim().length > 0 && (await isEmbeddingConfigured())) {
+        if (query.trim().length > 0 && (await isEmbeddingConfigured(settings))) {
           try {
-            const embedding = await generateEmbedding(query);
+            const embedding = await generateEmbedding(query, settings);
             const { data: rpcData, error: rpcError } = await supabase.rpc(
               "match_memories",
               {
@@ -283,7 +297,8 @@ export async function retrieveRelevantMemories(
 export async function extractAndSaveMemories(
   userMessage: string,
   userId: string = "user_default_01",
-  modelOverride?: LanguageModelV1
+  modelOverride?: LanguageModelV1,
+  settings?: StoredAISettings | null
 ): Promise<void> {
   if (!userMessage.trim() || (!modelOverride && !isAIConfigured())) return;
 
@@ -336,7 +351,7 @@ Hasil JSON:`;
     let embeddingsConfigured = false;
     if (supabaseConfigured) {
       try {
-        embeddingsConfigured = await isEmbeddingConfigured();
+        embeddingsConfigured = await isEmbeddingConfigured(settings);
       } catch (error) {
         console.warn(
           "Tidak dapat memeriksa konfigurasi embedding; memori disimpan lokal:",
@@ -365,7 +380,7 @@ Hasil JSON:`;
       if (!supabase) continue;
 
       try {
-        const newEmbedding = await generateEmbedding(content);
+        const newEmbedding = await generateEmbedding(content, settings);
         const { data: existingSimilar, error: matchError } = await supabase.rpc(
           "match_memories",
           {

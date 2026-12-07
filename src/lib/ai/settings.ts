@@ -1,4 +1,9 @@
-import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+} from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import { AIProvider } from "@/types";
@@ -14,6 +19,10 @@ export interface StoredAISettings {
   fallbackEnabled: boolean;
 }
 
+export type AISettingsScope =
+  | { mode: "user"; userId: string }
+  | { mode: "guest"; guestId: string };
+
 export const AI_PROVIDERS: AIProvider[] = [
   "google",
   "openai",
@@ -27,14 +36,65 @@ const EMPTY_SETTINGS: StoredAISettings = {
   defaultModelId: null,
   fallbackEnabled: false,
 };
-const SETTINGS_FILE = path.join(process.cwd(), ".data", "ai_provider_settings.enc");
+
+const USER_SETTINGS_FILE = path.join(
+  process.cwd(),
+  ".data",
+  "user_ai_settings.enc"
+);
+const GUEST_SETTINGS_TTL_MS = 12 * 60 * 60 * 1000;
+
+declare global {
+  var __arun_guest_ai_settings:
+    | Map<string, { settings: StoredAISettings; updatedAt: number }>
+    | undefined;
+  var __arun_supabase_user_settings_unavailable: boolean | undefined;
+  var __arun_local_user_settings_lock: Promise<void> | undefined;
+}
+
+function getGuestSettingsMap(): Map<
+  string,
+  { settings: StoredAISettings; updatedAt: number }
+> {
+  if (!globalThis.__arun_guest_ai_settings) {
+    globalThis.__arun_guest_ai_settings = new Map();
+  }
+  const now = Date.now();
+  if (globalThis.__arun_guest_ai_settings.size > 100) {
+    globalThis.__arun_guest_ai_settings.forEach((entry, key) => {
+      if (now - entry.updatedAt > GUEST_SETTINGS_TTL_MS) {
+        globalThis.__arun_guest_ai_settings?.delete(key);
+      }
+    });
+  }
+  return globalThis.__arun_guest_ai_settings;
+}
+
+export function clearGuestAISettings(guestId: string): void {
+  if (!guestId) return;
+  getGuestSettingsMap().delete(guestId);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  const code = error.code || "";
+  const msg = (error.message || "").toLowerCase();
+  return (
+    code === "42P01" ||
+    code === "PGRST205" ||
+    msg.includes("could not find the table") ||
+    msg.includes("does not exist")
+  );
+}
+
 function getEncryptionKey(): Buffer {
-  const configured = process.env.AI_SETTINGS_ENCRYPTION_KEY?.trim();
+  const configured =
+    process.env.AI_SETTINGS_ENCRYPTION_KEY?.trim() ||
+    process.env.AUTH_SESSION_SECRET?.trim();
   if (!configured) {
     throw new Error("AI_SETTINGS_ENCRYPTION_KEY belum dikonfigurasi.");
   }
@@ -44,12 +104,11 @@ function getEncryptionKey(): Buffer {
   }
 
   const decoded = Buffer.from(configured, "base64");
-  if (decoded.length !== 32) {
-    throw new Error(
-      "AI_SETTINGS_ENCRYPTION_KEY harus berupa 32 byte (64 karakter hex atau base64)."
-    );
+  if (decoded.length === 32) {
+    return decoded;
   }
-  return decoded;
+
+  return createHash("sha256").update(configured, "utf8").digest();
 }
 
 function serializeSettings(value: unknown): StoredAISettings {
@@ -75,9 +134,13 @@ function serializeSettings(value: unknown): StoredAISettings {
   };
 }
 
-function encryptSettings(settings: StoredAISettings): string {
+function encryptSettingsForUser(
+  settings: StoredAISettings,
+  userId: string
+): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", getEncryptionKey(), iv);
+  cipher.setAAD(Buffer.from(`user-ai-settings:${userId}`, "utf8"));
   const encrypted = Buffer.concat([
     cipher.update(JSON.stringify(settings), "utf8"),
     cipher.final(),
@@ -85,7 +148,10 @@ function encryptSettings(settings: StoredAISettings): string {
   return `${iv.toString("hex")}.${cipher.getAuthTag().toString("hex")}.${encrypted.toString("base64")}`;
 }
 
-function decryptSettings(payload: string): StoredAISettings {
+function decryptSettingsForUser(
+  payload: string,
+  userId: string
+): StoredAISettings {
   const [ivHex, authTagHex, ciphertext] = payload.split(".");
   if (!ivHex || !authTagHex || !ciphertext) {
     throw new Error("Format pengaturan AI terenkripsi tidak valid.");
@@ -96,6 +162,7 @@ function decryptSettings(payload: string): StoredAISettings {
     getEncryptionKey(),
     Buffer.from(ivHex, "hex")
   );
+  decipher.setAAD(Buffer.from(`user-ai-settings:${userId}`, "utf8"));
   decipher.setAuthTag(Buffer.from(authTagHex, "hex"));
   const decrypted = Buffer.concat([
     decipher.update(Buffer.from(ciphertext, "base64")),
@@ -105,125 +172,174 @@ function decryptSettings(payload: string): StoredAISettings {
   return serializeSettings(JSON.parse(decrypted));
 }
 
-function usesSupabaseSettings(): boolean {
-  return isSupabaseConfigured() && hasSupabaseServiceRoleKey();
+function usesSupabaseUserSettings(): boolean {
+  return (
+    !globalThis.__arun_supabase_user_settings_unavailable &&
+    isSupabaseConfigured() &&
+    hasSupabaseServiceRoleKey()
+  );
 }
 
-export async function loadAISettings(): Promise<StoredAISettings> {
-  if (usesSupabaseSettings()) {
-    const supabase = getSupabaseAdmin();
-    if (!supabase) {
-      throw new Error("Koneksi penyimpanan pengaturan AI tidak tersedia.");
-    }
-    const { data, error } = await supabase
-      .from("ai_provider_settings")
-      .select("encrypted_payload")
-      .eq("id", "global")
-      .maybeSingle();
-    if (error) {
-      throw new Error(
-        "Gagal membaca pengaturan AI. Pastikan migrasi schema.sql sudah diterapkan."
-      );
-    }
-    if (data?.encrypted_payload) {
-      return decryptSettings(data.encrypted_payload);
-    }
-    return { ...EMPTY_SETTINGS, keys: {} };
-  }
-
+async function withLocalUserSettingsLock<T>(fn: () => Promise<T>): Promise<T> {
+  const prev = globalThis.__arun_local_user_settings_lock || Promise.resolve();
+  let release!: () => void;
+  globalThis.__arun_local_user_settings_lock = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await prev;
   try {
-    const payload = await fs.readFile(SETTINGS_FILE, "utf8");
-    return decryptSettings(payload);
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+async function readLocalSettingsMap(): Promise<Record<string, string>> {
+  try {
+    const raw = await fs.readFile(USER_SETTINGS_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    return isRecord(parsed) ? (parsed as Record<string, string>) : {};
   } catch (error) {
     if (isRecord(error) && error.code === "ENOENT") {
-      return { ...EMPTY_SETTINGS, keys: {} };
+      return {};
     }
     throw error;
   }
 }
 
-export async function saveAISettings(
-  settings: StoredAISettings
+async function writeLocalSettingsMap(
+  map: Record<string, string>
 ): Promise<void> {
-  const payload = encryptSettings(serializeSettings(settings));
-
-  if (usesSupabaseSettings()) {
-    const supabase = getSupabaseAdmin();
-    if (!supabase) {
-      throw new Error("Koneksi penyimpanan pengaturan AI tidak tersedia.");
-    }
-    const { error } = await supabase.from("ai_provider_settings").upsert(
-      {
-        id: "global",
-        encrypted_payload: payload,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "id" }
-    );
-    if (error) {
-      throw new Error(
-        "Gagal menyimpan pengaturan AI. Pastikan migrasi schema.sql sudah diterapkan."
-      );
-    }
-    return;
-  }
-
-  const directory = path.dirname(SETTINGS_FILE);
+  const directory = path.dirname(USER_SETTINGS_FILE);
   await fs.mkdir(directory, { recursive: true });
-  const temporaryFile = `${SETTINGS_FILE}.${randomBytes(6).toString("hex")}.tmp`;
+  const temporaryFile = `${USER_SETTINGS_FILE}.${randomBytes(6).toString("hex")}.tmp`;
   try {
-    await fs.writeFile(temporaryFile, payload, {
+    await fs.writeFile(temporaryFile, JSON.stringify(map), {
       encoding: "utf8",
       mode: 0o600,
     });
-    await fs.rename(temporaryFile, SETTINGS_FILE);
+    await fs.rename(temporaryFile, USER_SETTINGS_FILE);
   } catch (error) {
     await fs.rm(temporaryFile, { force: true });
     throw error;
   }
 }
 
+export async function loadAISettings(
+  scope?: AISettingsScope | null
+): Promise<StoredAISettings> {
+  if (!scope) {
+    return { ...EMPTY_SETTINGS, keys: {} };
+  }
+
+  if (scope.mode === "guest") {
+    const entry = getGuestSettingsMap().get(scope.guestId);
+    if (!entry) return { ...EMPTY_SETTINGS, keys: {} };
+    return {
+      ...entry.settings,
+      keys: { ...entry.settings.keys },
+    };
+  }
+
+  const { userId } = scope;
+  if (usesSupabaseUserSettings()) {
+    const supabase = getSupabaseAdmin();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("user_ai_settings")
+        .select("encrypted_payload")
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!error) {
+        if (data?.encrypted_payload) {
+          return decryptSettingsForUser(data.encrypted_payload, userId);
+        }
+        return { ...EMPTY_SETTINGS, keys: {} };
+      }
+      if (isMissingTableError(error)) {
+        globalThis.__arun_supabase_user_settings_unavailable = true;
+        console.warn(
+          "Tabel user_ai_settings belum tersedia di Supabase; beralih ke penyimpanan terenkripsi lokal."
+        );
+      } else {
+        throw new Error(
+          "Gagal membaca pengaturan AI pengguna. Pastikan schema.sql terbaru telah diterapkan."
+        );
+      }
+    }
+  }
+
+  return withLocalUserSettingsLock(async () => {
+    const map = await readLocalSettingsMap();
+    const payload = map[userId];
+    if (!payload) return { ...EMPTY_SETTINGS, keys: {} };
+    return decryptSettingsForUser(payload, userId);
+  });
+}
+
+export async function saveAISettings(
+  settings: StoredAISettings,
+  scope: AISettingsScope
+): Promise<void> {
+  const normalized = serializeSettings(settings);
+
+  if (scope.mode === "guest") {
+    getGuestSettingsMap().set(scope.guestId, {
+      settings: normalized,
+      updatedAt: Date.now(),
+    });
+    return;
+  }
+
+  const { userId } = scope;
+  const payload = encryptSettingsForUser(normalized, userId);
+
+  if (usesSupabaseUserSettings()) {
+    const supabase = getSupabaseAdmin();
+    if (supabase) {
+      const { error } = await supabase.from("user_ai_settings").upsert(
+        {
+          user_id: userId,
+          encrypted_payload: payload,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" }
+      );
+      if (!error) return;
+      if (isMissingTableError(error)) {
+        globalThis.__arun_supabase_user_settings_unavailable = true;
+        console.warn(
+          "Tabel user_ai_settings belum tersedia di Supabase; menyimpan terenkripsi lokal."
+        );
+      } else {
+        throw new Error(
+          "Gagal menyimpan pengaturan AI pengguna. Pastikan schema.sql terbaru telah diterapkan."
+        );
+      }
+    }
+  }
+
+  await withLocalUserSettingsLock(async () => {
+    const map = await readLocalSettingsMap();
+    map[userId] = payload;
+    await writeLocalSettingsMap(map);
+  });
+}
+
+/**
+ * Strictly returns the user's own configured API key (never falls back to shared server env keys).
+ */
 export function getProviderKey(
   settings: StoredAISettings,
   provider: AIProvider
 ): string | null {
   const storedKey = settings.keys[provider]?.trim();
-  if (storedKey) return storedKey;
-
-  const environmentKeys: Record<AIProvider, string | undefined> = {
-    google: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
-    openai: process.env.OPENAI_API_KEY,
-    anthropic: process.env.ANTHROPIC_API_KEY,
-    groq: process.env.GROQ_API_KEY,
-    openrouter: process.env.OPENROUTER_API_KEY,
-  };
-  const environmentKey = environmentKeys[provider]?.trim();
-  return environmentKey || null;
+  return storedKey || null;
 }
 
 export function getProviderKeySource(
   settings: StoredAISettings,
   provider: AIProvider
 ): "stored" | "environment" | "missing" {
-  if (settings.keys[provider]?.trim()) return "stored";
-  const environmentKey = getProviderKey(
-    { ...settings, keys: {} },
-    provider
-  );
-  return environmentKey ? "environment" : "missing";
-}
-
-export function verifyAISettingsPassword(candidate: string): boolean {
-  const configured = process.env.AI_SETTINGS_PASSWORD;
-  if (!configured || !candidate) return false;
-  const expectedBuffer = Buffer.from(configured, "utf8");
-  const candidateBuffer = Buffer.from(candidate, "utf8");
-  return (
-    expectedBuffer.length === candidateBuffer.length &&
-    timingSafeEqual(expectedBuffer, candidateBuffer)
-  );
-}
-
-export function hasAISettingsPassword(): boolean {
-  return Boolean(process.env.AI_SETTINGS_PASSWORD);
+  return settings.keys[provider]?.trim() ? "stored" : "missing";
 }

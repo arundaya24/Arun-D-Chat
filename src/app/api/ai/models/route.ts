@@ -5,15 +5,17 @@ import {
   VISIBLE_AI_PROVIDERS,
 } from "@/lib/ai/models";
 import {
+  AISettingsScope,
   getProviderKey,
   loadAISettings,
 } from "@/lib/ai/settings";
+import { getClientIp, requireRequestSession } from "@/lib/auth/session";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
-  const ip = request.headers.get("x-forwarded-for") || "anonymous_client";
+  const ip = getClientIp(request);
   if (!checkRateLimit(`ai-model-catalog:${ip}`, 60, 60 * 1000).allowed) {
     return NextResponse.json(
       { error: "Terlalu banyak permintaan katalog model." },
@@ -21,8 +23,16 @@ export async function GET(request: Request) {
     );
   }
 
+  const auth = await requireRequestSession(request);
+  if (!auth.ok) return auth.response;
+
+  const scope: AISettingsScope =
+    auth.session.mode === "guest"
+      ? { mode: "guest", guestId: auth.session.guestId }
+      : { mode: "user", userId: auth.session.userId };
+
   try {
-    const settings = await loadAISettings();
+    const settings = await loadAISettings(scope);
     const catalog = await getAIModelCatalog(settings);
     const visibleModels = catalog.models.filter((model) =>
       VISIBLE_AI_PROVIDERS.includes(model.provider)

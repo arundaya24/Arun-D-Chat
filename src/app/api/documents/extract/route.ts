@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { AISettingsScope } from "@/lib/ai/settings";
+import { requireRequestSession } from "@/lib/auth/session";
 import {
   DocumentExtractionError,
   extractDocumentAttachment,
@@ -21,6 +23,13 @@ export async function POST(req: Request) {
         { status: 429 }
       );
     }
+
+    const auth = await requireRequestSession(req);
+    if (!auth.ok) return auth.response;
+    const settingsScope: AISettingsScope =
+      auth.session.mode === "guest"
+        ? { mode: "guest", guestId: auth.session.guestId }
+        : { mode: "user", userId: auth.session.userId };
 
     const contentType = req.headers.get("content-type") || "";
     if (!contentType.includes("multipart/form-data")) {
@@ -58,6 +67,7 @@ export async function POST(req: Request) {
       fileName: fileEntry.name,
       mimeType: fileEntry.type,
       bytes: new Uint8Array(arrayBuffer),
+      settingsScope,
     });
 
     return NextResponse.json({ document });
