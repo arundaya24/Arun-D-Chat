@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Eye, EyeOff, KeyRound, LockKeyhole, X } from "lucide-react";
-import { AIModelOption, AIProvider } from "@/types";
+import { AIModelOption, AIProvider, AuthMode } from "@/types";
 import { useLanguage } from "./LanguageProvider";
 
 interface ProviderStatus {
@@ -32,19 +32,17 @@ const providerNames: Record<AIProvider, string> = {
 
 const HIDDEN_PROVIDERS = new Set<AIProvider>(["openai", "anthropic"]);
 
-const editableProviders: AIProvider[] = [
-  "groq",
-  "openrouter",
-];
-
 export function AISettingsModal({
   isOpen,
   onClose,
+  authMode = "user",
 }: {
   isOpen: boolean;
   onClose: () => void;
+  authMode?: AuthMode;
 }) {
   const { t } = useLanguage();
+  const isGuest = authMode === "guest";
   const [password, setPassword] = useState("");
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -92,30 +90,36 @@ export function AISettingsModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
 
-  const request = async (
-    method: string,
-    body?: Record<string, unknown>,
-    query = ""
-  ) => {
-    const response = await fetch(`/api/ai/settings${query}`, {
-      method,
-      headers: {
+  const request = useCallback(
+    async (
+      method: string,
+      body?: Record<string, unknown>,
+      query = ""
+    ) => {
+      const headers: Record<string, string> = {
         "Content-Type": "application/json",
-        "x-ai-settings-password": password,
-      },
-      body: body ? JSON.stringify(body) : undefined,
-      cache: "no-store",
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(
-        typeof result.error === "string" ? result.error : "Permintaan gagal."
-      );
-    }
-    return result;
-  };
+      };
+      if (!isGuest) {
+        headers["x-ai-settings-password"] = password;
+      }
+      const response = await fetch(`/api/ai/settings${query}`, {
+        method,
+        headers,
+        body: body ? JSON.stringify(body) : undefined,
+        cache: "no-store",
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(
+          typeof result.error === "string" ? result.error : "Permintaan gagal."
+        );
+      }
+      return result;
+    },
+    [isGuest, password]
+  );
 
-  const unlock = async () => {
+  const unlock = useCallback(async () => {
     setIsLoading(true);
     setErrorMessage("");
     setMessage("");
@@ -131,7 +135,13 @@ export function AISettingsModal({
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [request]);
+
+  useEffect(() => {
+    if (isOpen && isGuest && !isUnlocked && !isLoading) {
+      void unlock();
+    }
+  }, [isOpen, isGuest, isUnlocked, isLoading, unlock]);
 
   const saveKey = async (provider: AIProvider) => {
     setBusyProvider(provider);
@@ -250,7 +260,7 @@ export function AISettingsModal({
           </button>
         </header>
 
-        {!isUnlocked ? (
+        {!isUnlocked && !isGuest ? (
           <form
             className="ai-settings-unlock"
             onSubmit={(event) => {
@@ -271,19 +281,20 @@ export function AISettingsModal({
               required
             />
             <p>{t("aiSettingsPasswordHint")}</p>
-            <p>{t("aiSettingsEncryptionHint")}</p>
             <button type="submit" disabled={isLoading || !password}>
               {isLoading ? t("testingConnection") : t("unlockAISettings")}
             </button>
           </form>
         ) : (
           <div className="ai-settings-content">
+            {isGuest && (
+              <p className="ai-provider-help">{t("aiSettingsGuestHint")}</p>
+            )}
             <div className="ai-settings-provider-list">
               {settings?.providers
                 .filter((providerStatus) => !HIDDEN_PROVIDERS.has(providerStatus.provider))
                 .map((providerStatus) => {
                 const provider = providerStatus.provider;
-                const isEditable = editableProviders.includes(provider);
                 const isBusy = busyProvider === provider;
                 return (
                   <article className="ai-provider-card" key={provider}>
@@ -322,79 +333,64 @@ export function AISettingsModal({
                       </button>
                     </div>
 
-                    {provider === "google" ? (
-                      <p className="ai-provider-help">
-                        {t("keyManagedByEnvironment")}
-                      </p>
-                    ) : (
-                      <>
-                        <label
-                          className="ai-provider-key-label"
-                          htmlFor={`api-key-${provider}`}
-                        >
-                          {t("providerApiKey")}
-                          {providerStatus.keySource === "environment" && (
-                            <span>{t("keyEnvironmentManaged")}</span>
-                          )}
-                        </label>
-                        {providerStatus.keySource !== "environment" && (
-                          <div className="ai-provider-key-input">
-                            <input
-                              id={`api-key-${provider}`}
-                              type={visibleKeys[provider] ? "text" : "password"}
-                              autoComplete="new-password"
-                              value={apiKeys[provider] || ""}
-                              onChange={(event) =>
-                                setApiKeys((current) => ({
-                                  ...current,
-                                  [provider]: event.target.value,
-                                }))
-                              }
-                              placeholder={`${providerNames[provider]} API key`}
-                            />
-                            <button
-                              type="button"
-                              aria-label={
-                                visibleKeys[provider] ? t("hideKey") : t("showKey")
-                              }
-                              onClick={() =>
-                                setVisibleKeys((current) => ({
-                                  ...current,
-                                  [provider]: !current[provider],
-                                }))
-                              }
-                            >
-                              {visibleKeys[provider] ? (
-                                <EyeOff size={15} />
-                              ) : (
-                                <Eye size={15} />
-                              )}
-                            </button>
-                          </div>
+                    <label
+                      className="ai-provider-key-label"
+                      htmlFor={`api-key-${provider}`}
+                    >
+                      {t("providerApiKey")}
+                    </label>
+                    <div className="ai-provider-key-input">
+                      <input
+                        id={`api-key-${provider}`}
+                        type={visibleKeys[provider] ? "text" : "password"}
+                        autoComplete="new-password"
+                        value={apiKeys[provider] || ""}
+                        onChange={(event) =>
+                          setApiKeys((current) => ({
+                            ...current,
+                            [provider]: event.target.value,
+                          }))
+                        }
+                        placeholder={`${providerNames[provider]} API key`}
+                      />
+                      <button
+                        type="button"
+                        aria-label={
+                          visibleKeys[provider] ? t("hideKey") : t("showKey")
+                        }
+                        onClick={() =>
+                          setVisibleKeys((current) => ({
+                            ...current,
+                            [provider]: !current[provider],
+                          }))
+                        }
+                      >
+                        {visibleKeys[provider] ? (
+                          <EyeOff size={15} />
+                        ) : (
+                          <Eye size={15} />
                         )}
-                        <div className="ai-provider-actions">
-                          {providerStatus.keySource !== "environment" && (
-                            <button
-                              type="button"
-                              onClick={() => void saveKey(provider)}
-                              disabled={isBusy || !(apiKeys[provider] || "").trim()}
-                            >
-                              {t("saveApiKey")}
-                            </button>
-                          )}
-                          {providerStatus.keySource === "stored" && (
-                            <button
-                              type="button"
-                              className="is-muted"
-                              onClick={() => void deleteKey(provider)}
-                              disabled={isBusy}
-                            >
-                              {t("deleteApiKey")}
-                            </button>
-                          )}
-                        </div>
-                      </>
-                    )}
+                      </button>
+                    </div>
+                    <div className="ai-provider-actions">
+                      <button
+                        type="button"
+                        onClick={() => void saveKey(provider)}
+                        disabled={isBusy || !(apiKeys[provider] || "").trim()}
+                      >
+                        {t("saveApiKey")}
+                      </button>
+                      {providerStatus.keySource === "stored" && (
+                        <button
+                          type="button"
+                          className="is-muted"
+                          onClick={() => void deleteKey(provider)}
+                          disabled={isBusy}
+                        >
+                          {t("deleteApiKey")}
+                        </button>
+                      )}
+                    </div>
                   </article>
                 );
               })}
@@ -445,22 +441,24 @@ export function AISettingsModal({
                 }
               />
             </label>
-            <button
-              type="button"
-              className="ai-settings-lock-button"
-              onClick={() => {
-                setPassword("");
-                setIsUnlocked(false);
-                setSettings(null);
-                setModels([]);
-                setApiKeys({});
-                setVisibleKeys({});
-                setConnectionResults({});
-              }}
-            >
-              <LockKeyhole size={14} />
-              {t("lockAISettings")}
-            </button>
+            {!isGuest && (
+              <button
+                type="button"
+                className="ai-settings-lock-button"
+                onClick={() => {
+                  setPassword("");
+                  setIsUnlocked(false);
+                  setSettings(null);
+                  setModels([]);
+                  setApiKeys({});
+                  setVisibleKeys({});
+                  setConnectionResults({});
+                }}
+              >
+                <LockKeyhole size={14} />
+                {t("lockAISettings")}
+              </button>
+            )}
           </div>
         )}
 

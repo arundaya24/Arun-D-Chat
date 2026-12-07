@@ -8,7 +8,7 @@ interface DisplayNameModalProps {
   isOpen: boolean;
   currentName: string;
   onClose: () => void;
-  onSave: (name: string) => boolean;
+  onSave: (name: string) => boolean | Promise<boolean>;
 }
 
 export function DisplayNameModal({
@@ -20,6 +20,7 @@ export function DisplayNameModal({
   const { t } = useLanguage();
   const [draft, setDraft] = useState(currentName);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -39,7 +40,7 @@ export function DisplayNameModal({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const name = draft.trim();
 
@@ -48,10 +49,16 @@ export function DisplayNameModal({
       return;
     }
 
-    if (onSave(name)) {
-      onClose();
-    } else {
-      setErrorMessage(t("nameSaveFailed"));
+    setIsSaving(true);
+    try {
+      const saved = await onSave(name);
+      if (saved) {
+        onClose();
+      } else {
+        setErrorMessage(t("nameSaveFailed"));
+      }
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -124,9 +131,13 @@ export function DisplayNameModal({
             >
               {t("cancel")}
             </button>
-            <button type="submit" className="modal-primary-btn active:scale-95">
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="modal-primary-btn active:scale-95"
+            >
               <Check size={14} />
-              {t("save")}
+              {isSaving ? t("saving") : t("save")}
             </button>
           </div>
         </form>
