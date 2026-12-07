@@ -97,7 +97,8 @@ function isMissingTableError(
     code === "42P01" ||
     code === "PGRST205" ||
     msg.includes("could not find the table") ||
-    msg.includes("does not exist")
+    msg.includes("does not exist") ||
+    msg.includes("invalid path specified")
   );
 }
 

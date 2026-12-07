@@ -1,7 +1,11 @@
 import dns from "node:dns/promises";
 import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
-import { isValidSupabaseKey, isValidSupabaseUrl } from "@/lib/supabase";
+import {
+  isValidSupabaseKey,
+  isValidSupabaseUrl,
+  normalizeSupabaseUrl,
+} from "@/lib/supabase";
 
 const EMAIL_FORMAT_REGEX =
   /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
@@ -182,9 +186,15 @@ function getSmtpConfig(): {
 }
 
 function createEphemeralSupabaseAuthClient() {
-  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
-  const rawAnon = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim();
-  const rawService = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  const url = normalizeSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL || "");
+  const rawAnon = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "")
+    .trim()
+    .replace(/^['"]|['"]$/g, "")
+    .trim();
+  const rawService = (process.env.SUPABASE_SERVICE_ROLE_KEY || "")
+    .trim()
+    .replace(/^['"]|['"]$/g, "")
+    .trim();
   const key = isValidSupabaseKey(rawAnon)
     ? rawAnon
     : isValidSupabaseKey(rawService)
