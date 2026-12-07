@@ -34,6 +34,10 @@ import {
   AI_RESPONSE_MODE_STORAGE_KEY,
   isAIResponseMode,
 } from "@/lib/ai/response-mode";
+import {
+  DEFAULT_PERSONALITY_INSTRUCTIONS,
+  MAX_PERSONALITY_INSTRUCTIONS_LENGTH,
+} from "@/lib/ai/personality";
 import { shouldSearchWeb } from "@/lib/web/search-common";
 import {
   ChatImageAttachment,
@@ -68,6 +72,7 @@ const ArtisanalCanvas = dynamic(
   { ssr: false }
 );
 const CHAT_REQUEST_IDLE_TIMEOUT_MS = 45_000;
+const PERSONALITY_STORAGE_KEY = "arun_personality_instructions";
 
 const fetchChatWithIdleTimeout: typeof fetch = async (input, init) => {
   const controller = new AbortController();
@@ -201,6 +206,9 @@ function ChatWorkspace() {
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
   const [responseMode, setResponseMode] = useState<AIResponseMode>(
     DEFAULT_AI_RESPONSE_MODE
+  );
+  const [personalityInstructions, setPersonalityInstructions] = useState(
+    DEFAULT_PERSONALITY_INSTRUCTIONS
   );
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
@@ -362,6 +370,7 @@ function ChatWorkspace() {
     const storedResponseMode = localStorage.getItem(
       AI_RESPONSE_MODE_STORAGE_KEY
     );
+    const storedPersonality = localStorage.getItem(PERSONALITY_STORAGE_KEY);
     const initialAccent: AccentColor =
       storedAccent === "red" ||
       storedAccent === "yellow" ||
@@ -370,6 +379,9 @@ function ChatWorkspace() {
         ? storedAccent
         : "green";
     if (storedDisplayName) setDisplayName(storedDisplayName);
+    if (storedPersonality !== null) {
+      setPersonalityInstructions(storedPersonality);
+    }
     if (isAIResponseMode(storedResponseMode)) {
       setResponseMode(storedResponseMode);
     }
@@ -393,6 +405,19 @@ function ChatWorkspace() {
       console.error("Gagal menyimpan mode respons AI:", error);
     }
   }, []);
+
+  const handlePersonalityChange = (value: string) => {
+    const nextInstructions = value.slice(
+      0,
+      MAX_PERSONALITY_INSTRUCTIONS_LENGTH
+    );
+    setPersonalityInstructions(nextInstructions);
+    try {
+      localStorage.setItem(PERSONALITY_STORAGE_KEY, nextInstructions);
+    } catch (error) {
+      console.error("Gagal menyimpan kepribadian AI:", error);
+    }
+  };
 
   const handleToggleTheme = () => {
     const nextTheme = theme === "dark" ? "light" : "dark";
@@ -594,6 +619,7 @@ function ChatWorkspace() {
       modelId: selectedModelId,
       responseMode,
       displayName: displayName || undefined,
+      personalityInstructions,
     },
     onResponse: (response) => {
       const requestModelId = activeRequestModelIdRef.current;
@@ -1323,6 +1349,7 @@ function ChatWorkspace() {
               clientContext,
                       responseMode,
               displayName: displayName || undefined,
+              personalityInstructions,
               ...(currentAttachments.length > 0
                 ? { attachments: currentAttachments }
                 : {}),
@@ -1351,6 +1378,7 @@ function ChatWorkspace() {
           clientContext,
               responseMode,
           displayName: displayName || undefined,
+          personalityInstructions,
           ...(currentAttachments.length > 0
             ? { attachments: currentAttachments }
             : {}),
@@ -1424,6 +1452,7 @@ function ChatWorkspace() {
               clientContext,
                       responseMode,
               displayName: displayName || undefined,
+              personalityInstructions,
               ...(currentAttachments.length > 0
                 ? { attachments: currentAttachments }
                 : {}),
@@ -1460,6 +1489,7 @@ function ChatWorkspace() {
     isProcessingAttachments,
     pendingAttachments,
     pendingDocuments,
+    personalityInstructions,
     responseMode,
     setActiveChatId,
     setChats,
@@ -1487,6 +1517,7 @@ function ChatWorkspace() {
         clientContext: getClientSystemContext(),
           responseMode,
         displayName: displayName || undefined,
+        personalityInstructions,
       },
     });
   }, [
@@ -1494,6 +1525,7 @@ function ChatWorkspace() {
     displayName,
     isLoading,
     messages,
+    personalityInstructions,
     responseMode,
     reload,
     setContextUsage,
@@ -1558,6 +1590,7 @@ function ChatWorkspace() {
           editedMessage: true,
               responseMode,
           displayName: displayName || undefined,
+          personalityInstructions,
         },
       });
     } catch (error) {
@@ -1572,6 +1605,7 @@ function ChatWorkspace() {
     isLoading,
     isMessagesLoading,
     messages,
+    personalityInstructions,
     responseMode,
     reload,
     selectedModelId,
@@ -1732,6 +1766,17 @@ function ChatWorkspace() {
                     </span>
                     <ChevronRight size={14} aria-hidden="true" />
                   </button>
+                  <div className="settings-personality-section">
+                    <textarea
+                      className="settings-personality-input"
+                      aria-label={t("aiPersonality")}
+                      value={personalityInstructions}
+                      maxLength={MAX_PERSONALITY_INSTRUCTIONS_LENGTH}
+                      onChange={(event) =>
+                        handlePersonalityChange(event.target.value)
+                      }
+                    />
+                  </div>
                   <div className="settings-theme-row">
                     <span className="settings-section-label">{t("theme")}</span>
                     <ThemeToggle theme={theme} onToggle={handleToggleTheme} />

@@ -136,8 +136,12 @@ EMBEDDING_DIMENSIONS=768
 # API key Anthropic, Groq, dan OpenRouter dapat dikelola dari Settings,
 # atau ditentukan melalui environment server:
 # ANTHROPIC_API_KEY=
-# GROQ_API_KEY=
-# OPENROUTER_API_KEY=
+GROQ_API_KEY=
+OPENROUTER_API_KEY=
+
+# GROQ_API_KEY dan OPENROUTER_API_KEY menjadi fallback server untuk akun
+# terdaftar yang belum menyimpan kunci sendiri. Jangan commit nilai rahasia.
+# Sesi guest tetap harus memasukkan kunci sendiri melalui Settings.
 
 # Wajib untuk mengelola key provider melalui Settings.
 # Buat password admin panjang dan secret enkripsi 32-byte unik.
