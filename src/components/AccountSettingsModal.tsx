@@ -298,36 +298,34 @@ export function AccountSettingsModal({
                   {t("accountGoogleSectionDesc")}
                 </p>
 
-                <div className="account-oauth-actions">
-                  <a
-                    href="/api/auth/google/start?intent=link"
-                    className="account-action-btn"
-                    onClick={(event) => {
-                      if (!googleOAuthEnabled) {
-                        event.preventDefault();
-                        setErrorMessage(t("authGoogleOAuthNotConfigured"));
-                      }
-                    }}
-                  >
-                    <Link2 size={14} />
-                    <span>
-                      {user.googleLinked
-                        ? t("accountSwitchGoogleOAuth")
-                        : t("accountLinkGoogleOAuth")}
-                    </span>
-                  </a>
-                  {user.googleLinked && (
-                    <button
-                      type="button"
-                      className="account-action-btn is-muted"
-                      onClick={() => void handleUnlinkOAuth()}
-                      disabled={busyAction !== null}
-                    >
-                      <Unlink size={14} />
-                      <span>{t("accountUnlinkGoogle")}</span>
-                    </button>
-                  )}
-                </div>
+                {(googleOAuthEnabled || user.googleLinked) && (
+                  <div className="account-oauth-actions">
+                    {googleOAuthEnabled && (
+                      <a
+                        href="/api/auth/google/start?intent=link"
+                        className="account-action-btn"
+                      >
+                        <Link2 size={14} />
+                        <span>
+                          {user.googleLinked
+                            ? t("accountSwitchGoogleOAuth")
+                            : t("accountLinkGoogleOAuth")}
+                        </span>
+                      </a>
+                    )}
+                    {user.googleLinked && (
+                      <button
+                        type="button"
+                        className="account-action-btn is-muted"
+                        onClick={() => void handleUnlinkOAuth()}
+                        disabled={busyAction !== null}
+                      >
+                        <Unlink size={14} />
+                        <span>{t("accountUnlinkGoogle")}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {!otpChallengeId ? (
                   <form

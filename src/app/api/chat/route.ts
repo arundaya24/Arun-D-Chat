@@ -669,7 +669,11 @@ export async function GET(request: Request) {
     }
     const scope: AISettingsScope =
       session.mode === "guest"
-        ? { mode: "guest", guestId: session.guestId }
+        ? {
+            mode: "guest",
+            guestId: session.guestId,
+            cookieSettings: session.guestSettings,
+          }
         : { mode: "user", userId: session.userId };
     const settings = await loadAISettings(scope);
     const catalog = await getAIModelCatalog(settings);
@@ -694,7 +698,11 @@ export async function POST(req: Request) {
     const isGuestSession = session.mode === "guest";
     const userId = session.userId;
     const settingsScope: AISettingsScope = isGuestSession
-      ? { mode: "guest", guestId: session.guestId }
+      ? {
+          mode: "guest",
+          guestId: session.guestId,
+          cookieSettings: session.guestSettings,
+        }
       : { mode: "user", userId: session.userId };
 
     const ip = getClientIp(req);

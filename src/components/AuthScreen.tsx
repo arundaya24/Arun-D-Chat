@@ -269,6 +269,11 @@ export function AuthScreen({
           typeof data.error === "string" ? data.error : t("authResendFailed")
         );
       }
+      if (typeof data.challengeId === "string" && data.challengeId) {
+        setChallenge((prev) =>
+          prev ? { ...prev, challengeId: data.challengeId } : prev
+        );
+      }
       setOtpDigits(["", "", "", "", "", ""]);
       setResendCooldown(45);
       setInfoMessage(t("authOtpResent"));
@@ -510,23 +515,21 @@ export function AuthScreen({
                 </button>
               </div>
 
-              <a
-                href="/api/auth/google/start?intent=login"
-                className={`auth-google-btn${!googleOAuthEnabled ? " is-subtle" : ""}`}
-                onClick={(event) => {
-                  if (!googleOAuthEnabled) {
-                    event.preventDefault();
-                    setErrorMessage(t("authGoogleOAuthNotConfigured"));
-                  }
-                }}
-              >
-                <GoogleMark />
-                <span>{t("authContinueWithGoogle")}</span>
-              </a>
+              {googleOAuthEnabled && (
+                <>
+                  <a
+                    href="/api/auth/google/start?intent=login"
+                    className="auth-google-btn"
+                  >
+                    <GoogleMark />
+                    <span>{t("authContinueWithGoogle")}</span>
+                  </a>
 
-              <div className="auth-divider">
-                <span>{t("authOrGoogleEmail")}</span>
-              </div>
+                  <div className="auth-divider">
+                    <span>{t("authOrGoogleEmail")}</span>
+                  </div>
+                </>
+              )}
 
               <form className="auth-form" onSubmit={handleCredentialsSubmit}>
                 {tab === "register" && (
@@ -617,13 +620,6 @@ export function AuthScreen({
                         required
                       />
                     </div>
-                  </div>
-                )}
-
-                {!emailDeliveryConfigured && (
-                  <div className="auth-alert is-warning" role="status">
-                    <AlertCircle size={15} />
-                    <span>{t("authEmailDeliveryWarning")}</span>
                   </div>
                 )}
 

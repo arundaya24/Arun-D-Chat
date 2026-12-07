@@ -5,6 +5,7 @@ import {
   verifyPassword,
 } from "@/lib/auth/crypto";
 import {
+  attachUserSessionCookie,
   getClientIp,
   requireRequestSession,
   verifySameOrigin,
@@ -72,16 +73,18 @@ export async function POST(request: Request) {
     );
   }
 
+  const nextSessionVersion = (auth.session.userRecord.session_version || 1) + 1;
   await updateUserRecord(auth.session.userId, {
     password_hash: hashPassword(newPassword),
     failed_login_attempts: 0,
     locked_until: null,
+    session_version: nextSessionVersion,
   });
 
   // Revoke all other sessions when password changes for security
   await deleteAllUserSessions(auth.session.userId, auth.session.sessionId);
 
-  return NextResponse.json(
+  const response = NextResponse.json(
     {
       success: true,
       message:
@@ -89,4 +92,11 @@ export async function POST(request: Request) {
     },
     { headers: { "Cache-Control": "no-store" } }
   );
+  await attachUserSessionCookie(
+    response,
+    auth.session.userId,
+    request,
+    nextSessionVersion
+  );
+  return response;
 }

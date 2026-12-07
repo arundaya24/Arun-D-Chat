@@ -17,6 +17,7 @@ import {
 } from "@/lib/ai/models";
 import { verifyPassword } from "@/lib/auth/crypto";
 import {
+  attachGuestKeysCookie,
   getClientIp,
   RequestAuthSession,
   requireRequestSession,
@@ -35,7 +36,11 @@ function providerFrom(value: unknown): AIProvider | null {
 
 function scopeFromSession(session: RequestAuthSession): AISettingsScope {
   return session.mode === "guest"
-    ? { mode: "guest", guestId: session.guestId }
+    ? {
+        mode: "guest",
+        guestId: session.guestId,
+        cookieSettings: session.guestSettings,
+      }
     : { mode: "user", userId: session.userId };
 }
 
@@ -173,11 +178,15 @@ export async function PUT(request: Request) {
 
     const settings = await loadAISettings(auth.scope);
     settings.keys[provider] = apiKey;
-    await saveAISettings(settings, auth.scope);
-    return NextResponse.json(
+    const saved = await saveAISettings(settings, auth.scope);
+    const response = NextResponse.json(
       { success: true, keySource: "stored" },
       { headers: { "Cache-Control": "no-store" } }
     );
+    if (auth.session.mode === "guest") {
+      attachGuestKeysCookie(response, request, auth.session.guestId, saved);
+    }
+    return response;
   } catch (error) {
     return NextResponse.json(
       {
@@ -217,15 +226,19 @@ export async function PATCH(request: Request) {
       settings.defaultModelId = selectedModel.id;
     }
 
-    await saveAISettings(settings, auth.scope);
-    const catalog = await getAIModelCatalog(settings);
+    const saved = await saveAISettings(settings, auth.scope);
+    const catalog = await getAIModelCatalog(saved);
     const visibleModels = catalog.models.filter((model) =>
       VISIBLE_AI_PROVIDERS.includes(model.provider)
     );
-    return NextResponse.json(
-      { settings: sanitizeSettings(settings, visibleModels) },
+    const response = NextResponse.json(
+      { settings: sanitizeSettings(saved, visibleModels) },
       { headers: { "Cache-Control": "no-store" } }
     );
+    if (auth.session.mode === "guest") {
+      attachGuestKeysCookie(response, request, auth.session.guestId, saved);
+    }
+    return response;
   } catch (error) {
     return NextResponse.json(
       {
@@ -255,11 +268,15 @@ export async function DELETE(request: Request) {
   try {
     const settings = await loadAISettings(auth.scope);
     delete settings.keys[provider];
-    await saveAISettings(settings, auth.scope);
-    return NextResponse.json(
-      { success: true, keySource: getProviderKeySource(settings, provider) },
+    const saved = await saveAISettings(settings, auth.scope);
+    const response = NextResponse.json(
+      { success: true, keySource: getProviderKeySource(saved, provider) },
       { headers: { "Cache-Control": "no-store" } }
     );
+    if (auth.session.mode === "guest") {
+      attachGuestKeysCookie(response, request, auth.session.guestId, saved);
+    }
+    return response;
   } catch (error) {
     return NextResponse.json(
       {

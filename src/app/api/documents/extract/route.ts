@@ -28,7 +28,11 @@ export async function POST(req: Request) {
     if (!auth.ok) return auth.response;
     const settingsScope: AISettingsScope =
       auth.session.mode === "guest"
-        ? { mode: "guest", guestId: auth.session.guestId }
+        ? {
+            mode: "guest",
+            guestId: auth.session.guestId,
+            cookieSettings: auth.session.guestSettings,
+          }
         : { mode: "user", userId: auth.session.userId };
 
     const contentType = req.headers.get("content-type") || "";

@@ -28,7 +28,11 @@ export async function GET(request: Request) {
 
   const scope: AISettingsScope =
     auth.session.mode === "guest"
-      ? { mode: "guest", guestId: auth.session.guestId }
+      ? {
+          mode: "guest",
+          guestId: auth.session.guestId,
+          cookieSettings: auth.session.guestSettings,
+        }
       : { mode: "user", userId: auth.session.userId };
 
   try {
