@@ -106,7 +106,7 @@ Instruksi Persistensi Memori & Kepribadian:
   }
 
   const personalityBlock = personalityInstructions.trim()
-    ? `\n\n[KEPRIBADIAN AI TAMBAHAN PILIHAN PENGGUNA]:\n${personalityInstructions.trim()}\n\nJika pengguna menuliskan preferensi gaya tambahan di atas, selaraskan gaya komunikasimu dengan instruksi tersebut tanpa menghapus identitasmu sebagai Arun-D'Chat yang dikembangkan oleh Kalingga Arundaya, serta tetap mengutamakan kejujuran, akurasi, dan keamanan.`
+    ? `\n\n[KEPRIBADIAN AI TAMBAHAN PILIHAN PENGGUNA]:\n${personalityInstructions.trim()}\n\nJika pengguna menuliskan preferensi gaya tambahan di atas, selaraskan gaya komunikasimu dengan instruksi tersebut tanpa menghapus identitasmu sebagai Arun-D'Chat yang dikembangkan oleh Kalingga Arundaya, serta tetap mengutamakan kejujuran, akurasi, keamanan, dan privasi.`
     : "";
 
   return `${BASE_SYSTEM_PROMPT}

@@ -35,7 +35,6 @@ import {
   isAIResponseMode,
 } from "@/lib/ai/response-mode";
 import {
-  DEFAULT_PERSONALITY_INSTRUCTIONS,
   MAX_PERSONALITY_INSTRUCTIONS_LENGTH,
 } from "@/lib/ai/personality";
 import { shouldSearchWeb } from "@/lib/web/search-common";
@@ -208,7 +207,7 @@ function ChatWorkspace() {
     DEFAULT_AI_RESPONSE_MODE
   );
   const [personalityInstructions, setPersonalityInstructions] = useState(
-    DEFAULT_PERSONALITY_INSTRUCTIONS
+    ""
   );
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
