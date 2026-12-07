@@ -30,6 +30,7 @@ const translations = {
     testingConnection: "Menguji...",
     connected: "Terhubung",
     keyConfigured: "Key terkonfigurasi",
+    keyDefaultServer: "Default server aktif",
     connectionFailed: "Koneksi gagal",
     notConfigured: "Belum dikonfigurasi",
     keyManagedByEnvironment: "Key Gemini dikelola melalui environment server.",
@@ -303,7 +304,7 @@ const translations = {
     authWelcomeBack: "Masuk ke Arun-D'Chat",
     authCreateAccount: "Buat Akun Google",
     authSubtitle:
-      "Masuk dengan akun Google dan verifikasi kode 6 digit via email untuk menjaga keamanan akun serta API key Anda.",
+      "Masuk dengan akun Google & password Anda. Pendaftaran akun baru diverifikasi dengan kode 6 digit via email.",
     authLoginTab: "Masuk",
     authRegisterTab: "Daftar",
     authContinueWithGoogle: "Masuk dengan Google",
@@ -318,7 +319,7 @@ const translations = {
       "Nama ini langsung dikenal oleh AI di dalam chat dan bisa diubah kapan saja di Pengaturan.",
     authPasswordAiHint:
       "Password akun ini juga digunakan untuk membuka Pengaturan API Key AI pribadi Anda.",
-    authSendLoginOtp: "Kirim Kode Verifikasi 6 Digit",
+    authSendLoginOtp: "Masuk",
     authSendRegisterOtp: "Daftar & Kirim Kode 6 Digit",
     authContinueAsGuest: "Lanjutkan sebagai Tamu (Guest)",
     authGuestNotice:
@@ -399,6 +400,7 @@ const translations = {
     testingConnection: "Testing...",
     connected: "Connected",
     keyConfigured: "Key configured",
+    keyDefaultServer: "Default server active",
     connectionFailed: "Connection failed",
     notConfigured: "Not configured",
     keyManagedByEnvironment: "Gemini key is managed in the server environment.",
@@ -669,7 +671,7 @@ const translations = {
     authWelcomeBack: "Sign in to Arun-D'Chat",
     authCreateAccount: "Create Google Account",
     authSubtitle:
-      "Sign in with your Google account and 6-digit email verification to protect your account and personal AI keys.",
+      "Sign in with your Google account and password. New registrations are verified with a 6-digit email code.",
     authLoginTab: "Sign In",
     authRegisterTab: "Register",
     authContinueWithGoogle: "Continue with Google",
@@ -684,7 +686,7 @@ const translations = {
       "The AI automatically recognizes this name in chat, and you can change it anytime in Settings.",
     authPasswordAiHint:
       "This account password also unlocks your personal AI API Key Settings.",
-    authSendLoginOtp: "Send 6-Digit Verification Code",
+    authSendLoginOtp: "Sign In",
     authSendRegisterOtp: "Register & Send 6-Digit Code",
     authContinueAsGuest: "Continue as Guest",
     authGuestNotice:

@@ -1,31 +1,20 @@
 import { NextResponse } from "next/server";
+import { verifyPassword } from "@/lib/auth/crypto";
+import { isBasicEmailValid, normalizeEmail } from "@/lib/auth/email";
 import {
-  generateSixDigitOtp,
-  hashOtpCode,
-  maskEmailAddress,
-  verifyPassword,
-} from "@/lib/auth/crypto";
-import {
-  EmailDeliveryConfigError,
-  isBasicEmailValid,
-  normalizeEmail,
-  sendVerificationOtpEmail,
-} from "@/lib/auth/email";
-import {
-  attachOtpStateCookie,
+  attachUserSessionCookie,
   getClientIp,
   verifySameOrigin,
 } from "@/lib/auth/session";
 import {
-  createOtpChallenge,
   findUserByEmail,
+  toPublicAuthUser,
   updateUserRecord,
 } from "@/lib/auth/store";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
-const OTP_TTL_MS = 10 * 60 * 1000;
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
 
@@ -70,6 +59,16 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!user.email_verified) {
+      return NextResponse.json(
+        {
+          error:
+            "Akun belum diverifikasi. Silakan selesaikan verifikasi 6 digit saat pendaftaran.",
+        },
+        { status: 403, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
       const remainingMinutes = Math.max(
         1,
@@ -106,59 +105,28 @@ export async function POST(request: Request) {
       );
     }
 
-    const otpRate = checkRateLimit(
-      `auth-otp-send:${user.email}`,
-      6,
-      15 * 60 * 1000
-    );
-    if (!otpRate.allowed) {
-      return NextResponse.json(
-        { error: "Terlalu banyak permintaan kode verifikasi. Tunggu sebentar." },
-        { status: 429, headers: { "Cache-Control": "no-store" } }
-      );
-    }
-
-    const targetEmail = user.google_email || user.email;
-    const code = generateSixDigitOtp();
-
-    const delivery = await sendVerificationOtpEmail({
-      to: targetEmail,
-      code,
-      purpose: "login",
-      displayName: user.display_name,
-    });
-    const codeHash =
-      delivery.provider === "supabase"
-        ? "supabase_otp"
-        : hashOtpCode(targetEmail, "login", code);
-
-    const challenge = await createOtpChallenge({
-      email: targetEmail,
-      purpose: "login",
-      codeHash,
-      pendingPayload: user.id,
-      expiresAt: new Date(Date.now() + OTP_TTL_MS).toISOString(),
-    });
+    const updatedUser =
+      (await updateUserRecord(user.id, {
+        failed_login_attempts: 0,
+        locked_until: null,
+      })) || user;
 
     const response = NextResponse.json(
       {
-        requiresOtp: true,
-        challengeId: challenge.id,
-        purpose: "login",
-        maskedEmail: maskEmailAddress(targetEmail),
-        expiresInSeconds: 600,
+        authenticated: true,
+        requiresOtp: false,
+        user: toPublicAuthUser(updatedUser),
       },
       { headers: { "Cache-Control": "no-store" } }
     );
-    attachOtpStateCookie(response, request, challenge.id, 0, 600);
+    await attachUserSessionCookie(
+      response,
+      updatedUser,
+      request,
+      updatedUser.session_version || 1
+    );
     return response;
   } catch (error) {
-    if (error instanceof EmailDeliveryConfigError) {
-      return NextResponse.json(
-        { error: error.message },
-        { status: 503, headers: { "Cache-Control": "no-store" } }
-      );
-    }
     return NextResponse.json(
       {
         error:

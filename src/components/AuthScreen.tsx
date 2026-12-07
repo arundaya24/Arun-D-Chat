@@ -9,6 +9,7 @@ import {
   EyeOff,
   KeyRound,
   Loader2,
+  LogIn,
   Mail,
   ShieldCheck,
   Sparkles,
@@ -188,6 +189,11 @@ export function AuthScreen({
         throw new Error(
           typeof data.error === "string" ? data.error : t("authGenericError")
         );
+      }
+
+      if (data.authenticated && data.user) {
+        onAuthenticated({ mode: "user", user: data.user as PublicAuthUser });
+        return;
       }
 
       if (data.requiresOtp && data.challengeId) {
@@ -637,6 +643,8 @@ export function AuthScreen({
                 >
                   {isBusy ? (
                     <Loader2 size={16} className="animate-spin" />
+                  ) : tab === "login" ? (
+                    <LogIn size={16} />
                   ) : (
                     <Mail size={16} />
                   )}

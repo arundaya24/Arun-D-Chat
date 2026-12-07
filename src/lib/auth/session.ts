@@ -28,7 +28,7 @@ export const GUEST_KEYS_COOKIE = "arun_guest_keys";
 export const GOOGLE_OAUTH_COOKIE = "arun_google_oauth";
 export const OTP_STATE_COOKIE = "arun_otp_state";
 const OTP_STATE_AAD = "arun-otp-state:v1";
-const SESSION_DURATION_SECONDS = 7 * 24 * 60 * 60; // 7 days
+const SESSION_DURATION_SECONDS = 30 * 24 * 60 * 60; // 30 days persistent login
 const STATELESS_SESSION_PREFIX = "v2.";
 const ENCRYPTED_SESSION_PREFIX = "v3.";
 const ENCRYPTED_SESSION_AAD = "arun-user-session:v3";
@@ -459,7 +459,7 @@ export async function getRequestSession(
           // (enforces session_version revocation). On Vercel without Supabase the
           // per-lambda /tmp copy may be missing or stale, so trust the encrypted snapshot.
           const dbRecord = hasSharedPersistentUserStore()
-            ? await findUserById(decrypted.snapshot.uid)
+            ? await findUserById(decrypted.snapshot.uid).catch(() => null)
             : null;
           if (dbRecord) {
             if (
@@ -636,6 +636,34 @@ export async function attachUserSessionCookie(
     path: "/",
     maxAge: 0,
   });
+}
+
+export function refreshPersistentUserCookies(
+  response: NextResponse,
+  request: Request
+): void {
+  const cookies = parseCookieHeader(request.headers.get("cookie"));
+  const secure = isSecureRequest(request);
+  const userToken = cookies[USER_SESSION_COOKIE];
+  if (userToken) {
+    response.cookies.set(USER_SESSION_COOKIE, userToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure,
+      path: "/",
+      maxAge: SESSION_DURATION_SECONDS,
+    });
+  }
+  const userKeysToken = cookies[USER_KEYS_COOKIE];
+  if (userKeysToken) {
+    response.cookies.set(USER_KEYS_COOKIE, userKeysToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure,
+      path: "/",
+      maxAge: SESSION_DURATION_SECONDS,
+    });
+  }
 }
 
 /**

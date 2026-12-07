@@ -30,7 +30,6 @@ import type {
 import { DEFAULT_AI_RESPONSE_MODE } from "@/types";
 import { getClientSystemContext } from "@/lib/client-context";
 import { generateFastTitle } from "@/lib/utils";
-import { MAX_PERSONALITY_INSTRUCTIONS_LENGTH } from "@/lib/ai/personality";
 import {
   AI_RESPONSE_MODE_STORAGE_KEY,
   isAIResponseMode,
@@ -68,7 +67,6 @@ const ArtisanalCanvas = dynamic(
   () => import("@/components/ArtisanalCanvas").then((mod) => mod.ArtisanalCanvas),
   { ssr: false }
 );
-const PERSONALITY_STORAGE_KEY = "arun_ai_personality";
 const CHAT_REQUEST_IDLE_TIMEOUT_MS = 45_000;
 
 const fetchChatWithIdleTimeout: typeof fetch = async (input, init) => {
@@ -155,11 +153,6 @@ export default function ChatPage() {
 
 function ChatWorkspace() {
   const { language, setLanguage, t } = useLanguage();
-  const [personalityInstructions, setPersonalityInstructions] = useState("");
-  const [personalityDraft, setPersonalityDraft] = useState("");
-  const [personalitySaveStatus, setPersonalitySaveStatus] = useState<
-    "saved" | "error" | "too-long" | null
-  >(null);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [accentColor, setAccentColor] = useState<AccentColor>("green");
   const [authLoading, setAuthLoading] = useState(true);
@@ -366,8 +359,6 @@ function ChatWorkspace() {
     const storedTheme = localStorage.getItem("arun_theme") as "dark" | "light" | null;
     const storedAccent = localStorage.getItem("arun_accent");
     const storedDisplayName = localStorage.getItem("arun_display_name")?.trim();
-    const storedPersonality =
-      localStorage.getItem(PERSONALITY_STORAGE_KEY) || "";
     const storedResponseMode = localStorage.getItem(
       AI_RESPONSE_MODE_STORAGE_KEY
     );
@@ -389,12 +380,6 @@ function ChatWorkspace() {
         : "light");
     setTheme(initialTheme);
     setAccentColor(initialAccent);
-    if (storedPersonality.length <= MAX_PERSONALITY_INSTRUCTIONS_LENGTH) {
-      setPersonalityInstructions(storedPersonality);
-      setPersonalityDraft(storedPersonality);
-    } else {
-      setPersonalitySaveStatus("too-long");
-    }
     document.documentElement.dataset.accent = initialAccent;
     document.documentElement.classList.remove("dark", "light");
     document.documentElement.classList.add(initialTheme);
@@ -424,28 +409,6 @@ function ChatWorkspace() {
       localStorage.setItem("arun_accent", nextAccentColor);
     } catch (error) {
       console.error("Gagal menyimpan warna aksen:", error);
-    }
-  };
-
-  const handleSavePersonality = () => {
-    const nextPersonality = personalityDraft.trim();
-    if (nextPersonality.length > MAX_PERSONALITY_INSTRUCTIONS_LENGTH) {
-      setPersonalitySaveStatus("too-long");
-      return;
-    }
-
-    try {
-      if (nextPersonality) {
-        localStorage.setItem(PERSONALITY_STORAGE_KEY, nextPersonality);
-      } else {
-        localStorage.removeItem(PERSONALITY_STORAGE_KEY);
-      }
-      setPersonalityInstructions(nextPersonality);
-      setPersonalityDraft(nextPersonality);
-      setPersonalitySaveStatus("saved");
-    } catch (error) {
-      console.error("Gagal menyimpan kepribadian AI:", error);
-      setPersonalitySaveStatus("error");
     }
   };
 
@@ -629,7 +592,6 @@ function ChatWorkspace() {
     body: {
       chatId: activeChatId,
       modelId: selectedModelId,
-      personalityInstructions,
       responseMode,
       displayName: displayName || undefined,
     },
@@ -768,7 +730,11 @@ function ChatWorkspace() {
     let active = true;
     void (async () => {
       try {
-        const res = await fetch("/api/auth/session", { cache: "no-store" });
+        let res = await fetch("/api/auth/session", { cache: "no-store" });
+        if (!res.ok && res.status >= 500) {
+          await new Promise((r) => setTimeout(r, 400));
+          res = await fetch("/api/auth/session", { cache: "no-store" });
+        }
         const data = (await res.json().catch(() => ({}))) as Partial<AuthSessionResponse>;
         if (!active) return;
         setGoogleOAuthEnabled(Boolean(data.googleOAuthEnabled));
@@ -1355,8 +1321,7 @@ function ChatWorkspace() {
               chatId: activeChatId,
               modelId: selectedModelIdRef.current,
               clientContext,
-              personalityInstructions,
-              responseMode,
+                      responseMode,
               displayName: displayName || undefined,
               ...(currentAttachments.length > 0
                 ? { attachments: currentAttachments }
@@ -1384,8 +1349,7 @@ function ChatWorkspace() {
           chatId: activeChatId,
           modelId: selectedModelIdRef.current,
           clientContext,
-          personalityInstructions,
-          responseMode,
+              responseMode,
           displayName: displayName || undefined,
           ...(currentAttachments.length > 0
             ? { attachments: currentAttachments }
@@ -1458,8 +1422,7 @@ function ChatWorkspace() {
               chatId: newChat.id,
               modelId: selectedModelIdRef.current,
               clientContext,
-              personalityInstructions,
-              responseMode,
+                      responseMode,
               displayName: displayName || undefined,
               ...(currentAttachments.length > 0
                 ? { attachments: currentAttachments }
@@ -1497,7 +1460,6 @@ function ChatWorkspace() {
     isProcessingAttachments,
     pendingAttachments,
     pendingDocuments,
-    personalityInstructions,
     responseMode,
     setActiveChatId,
     setChats,
@@ -1523,8 +1485,7 @@ function ChatWorkspace() {
         chatId: activeChatId,
         modelId: selectedModelIdRef.current,
         clientContext: getClientSystemContext(),
-        personalityInstructions,
-        responseMode,
+          responseMode,
         displayName: displayName || undefined,
       },
     });
@@ -1533,7 +1494,6 @@ function ChatWorkspace() {
     displayName,
     isLoading,
     messages,
-    personalityInstructions,
     responseMode,
     reload,
     setContextUsage,
@@ -1596,8 +1556,7 @@ function ChatWorkspace() {
           modelId: selectedModelId,
           clientContext: getClientSystemContext(),
           editedMessage: true,
-          personalityInstructions,
-          responseMode,
+              responseMode,
           displayName: displayName || undefined,
         },
       });
@@ -1613,7 +1572,6 @@ function ChatWorkspace() {
     isLoading,
     isMessagesLoading,
     messages,
-    personalityInstructions,
     responseMode,
     reload,
     selectedModelId,
@@ -1828,58 +1786,6 @@ function ChatWorkspace() {
                         title={t("accentGray")}
                       />
                     </div>
-                  </div>
-                  <div className="settings-personality-section">
-                    <label
-                      className="settings-section-label"
-                      htmlFor="settings-personality"
-                    >
-                      {t("aiPersonality")}
-                    </label>
-                    <p className="settings-personality-description">
-                      {t("aiPersonalityDescription")}
-                    </p>
-                    <textarea
-                      id="settings-personality"
-                      className="settings-personality-input"
-                      value={personalityDraft}
-                      maxLength={MAX_PERSONALITY_INSTRUCTIONS_LENGTH}
-                      onChange={(event) => {
-                        setPersonalityDraft(event.target.value);
-                        setPersonalitySaveStatus(null);
-                      }}
-                      placeholder={t("aiPersonalityPlaceholder")}
-                    />
-                    <div className="settings-personality-footer">
-                      <span>
-                        {personalityDraft.length}/
-                        {MAX_PERSONALITY_INSTRUCTIONS_LENGTH}{" "}
-                        {t("characters")}
-                      </span>
-                      <button
-                        type="button"
-                        className="settings-personality-save"
-                        onClick={handleSavePersonality}
-                        disabled={
-                          personalityDraft.trim() === personalityInstructions &&
-                          personalitySaveStatus !== "too-long"
-                        }
-                      >
-                        {t("savePersonality")}
-                      </button>
-                    </div>
-                    {personalitySaveStatus && (
-                      <p
-                        className={`settings-personality-status${personalitySaveStatus !== "saved" ? " is-error" : ""}`}
-                        role={personalitySaveStatus === "saved" ? "status" : "alert"}
-                      >
-                        {personalitySaveStatus === "saved"
-                          ? t("personalitySaved")
-                          : personalitySaveStatus === "too-long"
-                            ? t("personalityTooLong")
-                            : t("personalitySaveFailed")}
-                      </p>
-                    )}
                   </div>
                   <div className="settings-language-row">
                     <span className="settings-section-label">{t("language")}</span>

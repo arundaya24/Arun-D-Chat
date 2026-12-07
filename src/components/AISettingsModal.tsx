@@ -318,9 +318,11 @@ export function AISettingsModal({
                             ? t("connected")
                             : connectionResults[provider] === "failed"
                               ? t("connectionFailed")
-                              : providerStatus.configured
-                                ? t("keyConfigured")
-                                : t("notConfigured")}
+                              : providerStatus.keySource === "environment"
+                                ? t("keyDefaultServer")
+                                : providerStatus.configured
+                                  ? t("keyConfigured")
+                                  : t("notConfigured")}
                         </span>
                       </div>
                       <button

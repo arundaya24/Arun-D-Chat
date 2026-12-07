@@ -141,40 +141,32 @@ export async function GET(request: Request) {
     const existingUser = existingBySub || (await findUserByEmail(profile.email));
 
     if (existingUser) {
-      if (!existingUser.google_sub) {
-        await updateUserRecord(existingUser.id, {
-          google_sub: profile.sub,
-          google_email: profile.email,
-          google_avatar_url: profile.picture,
-        });
-      }
+      const signedInUser = !existingUser.google_sub
+        ? mergeUserRecord(
+            await updateUserRecord(existingUser.id, {
+              google_sub: profile.sub,
+              google_email: profile.email,
+              google_avatar_url: profile.picture,
+              email_verified: true,
+            }),
+            existingUser,
+            {
+              google_sub: profile.sub,
+              google_email: profile.email,
+              google_avatar_url: profile.picture,
+              email_verified: true,
+            }
+          )
+        : existingUser;
 
-      const otpCode = generateSixDigitOtp();
-      const delivery = await sendVerificationOtpEmail({
-        to: profile.email,
-        code: otpCode,
-        purpose: "login",
-        displayName: existingUser.display_name,
-      });
-      const otpHash =
-        delivery.provider === "supabase"
-          ? "supabase_otp"
-          : hashOtpCode(profile.email, "login", otpCode);
-
-      const challenge = await createOtpChallenge({
-        email: profile.email,
-        purpose: "login",
-        codeHash: otpHash,
-        pendingPayload: existingUser.id,
-        expiresAt: new Date(Date.now() + OTP_TTL_MS).toISOString(),
-      });
-
-      const nextUrl = new URL("/", origin);
-      nextUrl.searchParams.set("authChallenge", challenge.id);
-      nextUrl.searchParams.set("authPurpose", "login");
-      nextUrl.searchParams.set("authEmail", maskEmailAddress(profile.email));
-      const res = clearCookie(NextResponse.redirect(nextUrl));
-      attachOtpStateCookie(res, request, challenge.id, 0, 600);
+      const homeUrl = new URL("/", origin);
+      const res = clearCookie(NextResponse.redirect(homeUrl));
+      await attachUserSessionCookie(
+        res,
+        signedInUser,
+        request,
+        signedInUser.session_version || 1
+      );
       return res;
     }
 

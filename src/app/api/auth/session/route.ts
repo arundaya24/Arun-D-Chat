@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { isEmailDeliveryConfigured } from "@/lib/auth/email";
 import { isGoogleOAuthConfigured } from "@/lib/auth/google-oauth";
-import { getRequestSession } from "@/lib/auth/session";
+import {
+  getRequestSession,
+  refreshPersistentUserCookies,
+} from "@/lib/auth/session";
 import { AuthSessionResponse } from "@/types";
 
 export const runtime = "nodejs";
@@ -50,7 +53,10 @@ export async function GET(request: Request) {
     googleOAuthEnabled,
     emailDeliveryConfigured,
   };
-  return NextResponse.json(payload, {
+  const response = NextResponse.json(payload, {
     headers: { "Cache-Control": "no-store" },
   });
+  // Sliding refresh so logged-in users stay signed in across refreshes & restarts
+  refreshPersistentUserCookies(response, request);
+  return response;
 }

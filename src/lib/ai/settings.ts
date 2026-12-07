@@ -18,6 +18,8 @@ export interface StoredAISettings {
   keys: Partial<Record<AIProvider, string>>;
   defaultModelId: string | null;
   fallbackEnabled: boolean;
+  /** Runtime-only flag (never persisted): true for logged-in user sessions. */
+  allowServerEnvFallback?: boolean;
 }
 
 export type AISettingsScope =
@@ -244,23 +246,32 @@ export async function loadAISettings(
   scope?: AISettingsScope | null
 ): Promise<StoredAISettings> {
   if (!scope) {
-    return { ...EMPTY_SETTINGS, keys: {} };
+    return { ...EMPTY_SETTINGS, keys: {}, allowServerEnvFallback: false };
   }
 
   if (scope.mode === "guest") {
     // Prefer encrypted HttpOnly session cookie (works across stateless Vercel serverless lambdas!)
     if (scope.cookieSettings) {
-      return serializeSettings(scope.cookieSettings);
+      return {
+        ...serializeSettings(scope.cookieSettings),
+        allowServerEnvFallback: false,
+      };
     }
     const entry = getGuestSettingsMap().get(scope.guestId);
-    if (!entry) return { ...EMPTY_SETTINGS, keys: {} };
+    if (!entry) return { ...EMPTY_SETTINGS, keys: {}, allowServerEnvFallback: false };
     return {
       ...entry.settings,
       keys: { ...entry.settings.keys },
+      allowServerEnvFallback: false,
     };
   }
 
   const { userId } = scope;
+  const withUserFallback = (loaded: StoredAISettings): StoredAISettings => ({
+    ...loaded,
+    allowServerEnvFallback: true,
+  });
+
   if (usesSupabaseUserSettingsTable()) {
     const supabase = getSupabaseAdmin();
     if (supabase) {
@@ -271,9 +282,11 @@ export async function loadAISettings(
         .maybeSingle();
       if (!error) {
         if (data?.encrypted_payload) {
-          return decryptSettingsForUser(data.encrypted_payload, userId);
+          return withUserFallback(
+            decryptSettingsForUser(data.encrypted_payload, userId)
+          );
         }
-        return { ...EMPTY_SETTINGS, keys: {} };
+        return withUserFallback({ ...EMPTY_SETTINGS, keys: {} });
       }
       if (isMissingTableError(error)) {
         globalThis.__arun_supabase_user_settings_unavailable = true;
@@ -293,23 +306,23 @@ export async function loadAISettings(
       const { data, error } = await supabase.auth.admin.getUserById(userId);
       const encrypted = data?.user?.app_metadata?.arun_ai_settings;
       if (!error && typeof encrypted === "string" && encrypted) {
-        return decryptSettingsForUser(encrypted, userId);
+        return withUserFallback(decryptSettingsForUser(encrypted, userId));
       }
-      return { ...EMPTY_SETTINGS, keys: {} };
+      return withUserFallback({ ...EMPTY_SETTINGS, keys: {} });
     }
   }
 
   // When no persistent Supabase backend is configured (e.g. Vercel stateless lambdas),
   // prefer the encrypted HttpOnly cookie synced on every save/delete so all lambdas stay consistent.
   if (scope.cookieSettings) {
-    return serializeSettings(scope.cookieSettings);
+    return withUserFallback(serializeSettings(scope.cookieSettings));
   }
 
   return withLocalUserSettingsLock(async () => {
     const map = await readLocalSettingsMap();
     const payload = map[userId];
-    if (!payload) return { ...EMPTY_SETTINGS, keys: {} };
-    return decryptSettingsForUser(payload, userId);
+    if (!payload) return withUserFallback({ ...EMPTY_SETTINGS, keys: {} });
+    return withUserFallback(decryptSettingsForUser(payload, userId));
   });
 }
 
@@ -385,20 +398,42 @@ export async function saveAISettings(
   return normalized;
 }
 
+function getServerFallbackKey(provider: AIProvider): string | null {
+  if (provider !== "google") return null;
+  const raw = (process.env.GOOGLE_GENERATIVE_AI_API_KEY || "")
+    .trim()
+    .replace(/^['"]|['"]$/g, "")
+    .trim();
+  if (!raw || /your_google|placeholder|example/i.test(raw)) {
+    return null;
+  }
+  return raw;
+}
+
 /**
- * Strictly returns the user's own configured API key (never falls back to shared server env keys).
+ * Returns the user's own configured API key, or falls back to the server's
+ * default Google API key for authenticated users when none is configured.
+ * Guest sessions remain isolated and never inherit server env keys.
  */
 export function getProviderKey(
   settings: StoredAISettings,
   provider: AIProvider
 ): string | null {
   const storedKey = settings.keys[provider]?.trim();
-  return storedKey || null;
+  if (storedKey) return storedKey;
+  if (settings.allowServerEnvFallback) {
+    return getServerFallbackKey(provider);
+  }
+  return null;
 }
 
 export function getProviderKeySource(
   settings: StoredAISettings,
   provider: AIProvider
 ): "stored" | "environment" | "missing" {
-  return settings.keys[provider]?.trim() ? "stored" : "missing";
+  if (settings.keys[provider]?.trim()) return "stored";
+  if (settings.allowServerEnvFallback && getServerFallbackKey(provider)) {
+    return "environment";
+  }
+  return "missing";
 }
