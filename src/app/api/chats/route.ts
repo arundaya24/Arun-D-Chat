@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { requireRequestSession } from "@/lib/auth/session";
+import {
+  getClientIp,
+  requireRequestSession,
+  verifySameOrigin,
+} from "@/lib/auth/session";
+import { checkRateLimit } from "@/lib/rate-limit";
 import {
   fetchUserConversations,
   createNewConversation,
@@ -7,6 +12,9 @@ import {
   deleteAllConversationRecords,
   fetchConversationById,
 } from "@/lib/chat/database";
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function GET(req: Request) {
   const auth = await requireRequestSession(req);
@@ -25,18 +33,41 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  if (!verifySameOrigin(req)) {
+    return NextResponse.json(
+      { error: "Permintaan lintas asal ditolak." },
+      { status: 403 }
+    );
+  }
+
   const auth = await requireRequestSession(req);
   if (!auth.ok) return auth.response;
 
+  const ip = getClientIp(req);
+  if (!checkRateLimit(`chats-create:${auth.session.userId}:${ip}`, 40, 60 * 1000).allowed) {
+    return NextResponse.json(
+      { error: "Terlalu banyak permintaan pembuatan percakapan." },
+      { status: 429 }
+    );
+  }
+
   const body = await req.json().catch(() => ({}));
-  const { id, title = "Percakapan Baru" } = body;
+  const { id: rawId, title = "Percakapan Baru" } = body;
+  const id =
+    typeof rawId === "string" && UUID_PATTERN.test(rawId.trim())
+      ? rawId.trim()
+      : undefined;
+  const safeTitle =
+    typeof title === "string" && title.trim()
+      ? title.trim().slice(0, 120)
+      : "Percakapan Baru";
 
   if (auth.session.mode === "guest") {
     return NextResponse.json(
       {
         chat: {
-          id: typeof id === "string" && id ? id : crypto.randomUUID(),
-          title: typeof title === "string" && title.trim() ? title.trim() : "Percakapan Baru",
+          id: id || crypto.randomUUID(),
+          title: safeTitle,
           user_id: auth.session.userId,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
@@ -48,9 +79,22 @@ export async function POST(req: Request) {
   }
 
   try {
+    if (id) {
+      const existing = await fetchConversationById(id);
+      if (existing) {
+        if (existing.user_id !== auth.session.userId) {
+          return NextResponse.json(
+            { error: "Anda tidak memiliki izin menggunakan ID percakapan ini." },
+            { status: 403 }
+          );
+        }
+        return NextResponse.json({ chat: existing }, { status: 200 });
+      }
+    }
+
     const chat = await createNewConversation({
       id,
-      title,
+      title: safeTitle,
       user_id: auth.session.userId,
     });
 
@@ -72,6 +116,13 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  if (!verifySameOrigin(req)) {
+    return NextResponse.json(
+      { error: "Permintaan lintas asal ditolak." },
+      { status: 403 }
+    );
+  }
+
   const auth = await requireRequestSession(req);
   if (!auth.ok) return auth.response;
 

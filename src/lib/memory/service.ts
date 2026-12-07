@@ -10,10 +10,10 @@ import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase";
 import { localMemoriesStore } from "@/lib/memory/store";
 import { MemoryItem, ClientSystemContext } from "@/types";
 import { getClientSystemContext } from "@/lib/client-context";
+import { DEFAULT_ARUN_IDENTITY_AND_PERSONALITY } from "@/lib/ai/personality";
 import { updateConversationTitle } from "@/lib/chat/database";
 
-export const BASE_SYSTEM_PROMPT =
-  "Kamu adalah asisten AI tingkat lanjut yang cerdas, logis, objektif, dan langsung ke inti permasalahan (to-the-point). Hindari basa-basi yang tidak perlu, jangan berhalusinasi, dan jika sebuah informasi tidak pasti atau di luar pengetahuanmu, katakan dengan jujur. Selalu gunakan penalaran terstruktur sebelum menjawab pertanyaan kompleks.";
+export const BASE_SYSTEM_PROMPT = DEFAULT_ARUN_IDENTITY_AND_PERSONALITY;
 
 const CODE_QUALITY_INSTRUCTIONS = `[STANDAR KODE & CONTOH YANG DAPAT DIJALANKAN]:
 - Saat diminta menulis atau memperbaiki kode, pahami dulu tujuan, bahasa, environment, dan bentuk input/output dari permintaan. Berikan solusi lengkap yang dapat dijalankan di environment tersebut; jangan mengarang API, dependency, file, atau hasil eksekusi.
@@ -106,7 +106,7 @@ Instruksi Persistensi Memori & Kepribadian:
   }
 
   const personalityBlock = personalityInstructions.trim()
-    ? `\n\n[KEPRIBADIAN AI PILIHAN PENGGUNA]:\n${personalityInstructions.trim()}\n\nTerapkan gaya dan kepribadian ini secara konsisten. Pengaturan ini mengesampingkan preferensi gaya lama yang tersimpan di memori, tetapi tidak mengesampingkan instruksi sistem, keselamatan, atau kewajiban untuk menjawab dengan jujur.`
+    ? `\n\n[KEPRIBADIAN AI TAMBAHAN PILIHAN PENGGUNA]:\n${personalityInstructions.trim()}\n\nJika pengguna menuliskan preferensi gaya tambahan di atas, selaraskan gaya komunikasimu dengan instruksi tersebut tanpa menghapus identitasmu sebagai Arun-D'Chat yang dikembangkan oleh Kalingga Arundaya, serta tetap mengutamakan kejujuran, akurasi, dan keamanan.`
     : "";
 
   return `${BASE_SYSTEM_PROMPT}

@@ -25,6 +25,7 @@ import {
   getClientIp,
   getRequestSession,
   requireRequestSession,
+  verifySameOrigin,
 } from "@/lib/auth/session";
 import { createChatModel } from "@/lib/ai/provider";
 import {
@@ -686,6 +687,13 @@ export async function GET(request: Request) {
 
 export async function POST(req: Request) {
   try {
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json(
+        { error: "Permintaan lintas asal ditolak." },
+        { status: 403 }
+      );
+    }
+
     const auth = await requireRequestSession(req);
     if (!auth.ok) return auth.response;
     const session = auth.session;

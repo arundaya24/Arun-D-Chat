@@ -47,14 +47,21 @@ function getRawSecretMaterial(): Buffer {
 
   // Fallback chain so Vercel deployments & Guest Mode never crash with 500
   // when AUTH_SESSION_SECRET / AI_SETTINGS_ENCRYPTION_KEY is not manually set yet.
-  const secondarySeeds = [
+  // Never rely on public domains/URLs; prefer genuine server-side secrets first.
+  const privateSeeds = [
     process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.SMTP_PASS,
+    process.env.GOOGLE_CLIENT_SECRET,
     process.env.AI_SETTINGS_PASSWORD,
+  ].filter(isUsableSecret);
+
+  const platformSeeds = [
     process.env.VERCEL_PROJECT_ID,
     process.env.VERCEL_ORG_ID,
     process.env.VERCEL_GIT_REPO_ID,
-    process.env.VERCEL_PROJECT_PRODUCTION_URL,
   ].filter(isUsableSecret);
+
+  const secondarySeeds = [...privateSeeds, ...platformSeeds];
 
   if (secondarySeeds.length > 0) {
     return createHash("sha256")
@@ -66,6 +73,14 @@ function getRawSecretMaterial(): Buffer {
     globalThis.__arun_ephemeral_runtime_secret = randomBytes(32);
   }
   return globalThis.__arun_ephemeral_runtime_secret;
+}
+
+export function hasStrongServerSecret(): boolean {
+  return (
+    isUsableSecret(process.env.AUTH_SESSION_SECRET) ||
+    isUsableSecret(process.env.AI_SETTINGS_ENCRYPTION_KEY) ||
+    isUsableSecret(process.env.SUPABASE_SERVICE_ROLE_KEY)
+  );
 }
 
 export function derivePurposeKey(purpose: string): Buffer {

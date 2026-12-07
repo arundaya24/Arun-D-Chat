@@ -19,7 +19,9 @@ declare global {
     | undefined;
 }
 
-const DATA_DIR = path.join(process.cwd(), ".data");
+const DATA_DIR = process.env.VERCEL
+  ? path.join("/tmp", ".arun-data")
+  : path.join(process.cwd(), ".data");
 const DATA_FILE = path.join(DATA_DIR, "chat_store.json");
 
 function ensureStorageLoaded() {
@@ -147,7 +149,12 @@ export const localChatsStore = {
       (c) => c.id === session.id
     );
     if (index >= 0) {
-      globalThis.__local_conversations[index] = session;
+      const existing = globalThis.__local_conversations[index];
+      if (existing.user_id !== session.user_id) {
+        throw new Error("Akses percakapan ditolak.");
+      }
+      globalThis.__local_conversations[index] = existing;
+      return existing;
     } else {
       globalThis.__local_conversations.unshift(session);
     }

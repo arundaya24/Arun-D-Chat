@@ -8,7 +8,13 @@ import {
   EmailDeliveryConfigError,
   sendVerificationOtpEmail,
 } from "@/lib/auth/email";
-import { getClientIp, verifySameOrigin } from "@/lib/auth/session";
+import { hashToken } from "@/lib/auth/crypto";
+import {
+  attachOtpStateCookie,
+  getClientIp,
+  readOtpStateFromRequest,
+  verifySameOrigin,
+} from "@/lib/auth/session";
 import { getOtpChallengeById, updateOtpChallenge } from "@/lib/auth/store";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -53,6 +59,16 @@ export async function POST(request: Request) {
       );
     }
 
+    if (challengeId.startsWith("otp2.")) {
+      const otpState = readOtpStateFromRequest(request);
+      if (!otpState || otpState.cidHash !== hashToken(challengeId)) {
+        return NextResponse.json(
+          { error: "Sesi verifikasi sudah digunakan atau tidak valid. Silakan ulangi." },
+          { status: 400 }
+        );
+      }
+    }
+
     const elapsed = Date.now() - new Date(challenge.created_at).getTime();
     if (elapsed < RESEND_COOLDOWN_MS) {
       const waitSec = Math.ceil((RESEND_COOLDOWN_MS - elapsed) / 1000);
@@ -81,7 +97,7 @@ export async function POST(request: Request) {
       expires_at: new Date(Date.now() + OTP_TTL_MS).toISOString(),
     });
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         success: true,
         challengeId: nextChallengeId,
@@ -90,6 +106,8 @@ export async function POST(request: Request) {
       },
       { headers: { "Cache-Control": "no-store" } }
     );
+    attachOtpStateCookie(response, request, nextChallengeId, 0, 600);
+    return response;
   } catch (error) {
     if (error instanceof EmailDeliveryConfigError) {
       return NextResponse.json({ error: error.message }, { status: 503 });

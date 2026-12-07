@@ -94,7 +94,7 @@ const translations = {
     accentGray: "Abu-abu",
     aiPersonality: "Kepribadian AI",
     aiPersonalityDescription:
-      "Tulis gaya bicara atau karakter yang ingin digunakan AI di semua chat.",
+      "Kepribadian bawaan Arun-D'Chat sudah aktif otomatis. Isi kolom ini hanya jika ingin menambahkan gaya bicara khusus.",
     aiPersonalityPlaceholder:
       "Contoh: Jawab dengan santai, ramah, dan ringkas. Gunakan sapaan aku/kamu.",
     characters: "karakter",
@@ -463,7 +463,7 @@ const translations = {
     accentGray: "Gray",
     aiPersonality: "AI personality",
     aiPersonalityDescription:
-      "Set the tone or character the AI should use in all chats.",
+      "Arun-D'Chat's built-in personality is active by default. Fill this in only if you want extra custom style overrides.",
     aiPersonalityPlaceholder:
       "Example: Be casual, friendly, and concise. Call me by my first name.",
     characters: "characters",

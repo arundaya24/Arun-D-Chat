@@ -3,8 +3,10 @@ import { NextResponse } from "next/server";
 import {
   attachGuestSessionCookie,
   clearAllAuthCookies,
+  getClientIp,
   verifySameOrigin,
 } from "@/lib/auth/session";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { sanitizeUnicode } from "@/lib/utils";
 
 export const runtime = "nodejs";
@@ -14,6 +16,14 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "Permintaan lintas asal ditolak." },
       { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const ip = getClientIp(request);
+  if (!checkRateLimit(`auth-guest:${ip}`, 25, 10 * 60 * 1000).allowed) {
+    return NextResponse.json(
+      { error: "Terlalu banyak permintaan sesi tamu. Coba lagi sebentar." },
+      { status: 429, headers: { "Cache-Control": "no-store" } }
     );
   }
 

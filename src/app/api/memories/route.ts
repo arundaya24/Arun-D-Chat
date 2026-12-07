@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase";
 import { generateEmbedding, isEmbeddingConfigured } from "@/lib/ai/provider";
 import { loadAISettings } from "@/lib/ai/settings";
-import { getAISettingsScopeFromSession, requireRequestSession } from "@/lib/auth/session";
+import {
+  getAISettingsScopeFromSession,
+  requireRequestSession,
+  verifySameOrigin,
+} from "@/lib/auth/session";
 import { localMemoriesStore } from "@/lib/memory/store";
 
 export async function GET(req: Request) {
@@ -59,6 +63,13 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  if (!verifySameOrigin(req)) {
+    return NextResponse.json(
+      { error: "Permintaan lintas asal ditolak." },
+      { status: 403 }
+    );
+  }
+
   const auth = await requireRequestSession(req);
   if (!auth.ok) return auth.response;
 
@@ -154,6 +165,13 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  if (!verifySameOrigin(req)) {
+    return NextResponse.json(
+      { error: "Permintaan lintas asal ditolak." },
+      { status: 403 }
+    );
+  }
+
   const auth = await requireRequestSession(req);
   if (!auth.ok) return auth.response;
 
@@ -197,7 +215,7 @@ export async function DELETE(req: Request) {
       );
     }
 
-    localMemoriesStore.deleteMemory(id);
+    const deletedLocal = localMemoriesStore.deleteMemory(id, userId);
 
     if (isSupabaseConfigured()) {
       const supabase = getSupabaseAdmin();
@@ -211,6 +229,11 @@ export async function DELETE(req: Request) {
           console.warn("Gagal menghapus memori dari database:", error.message);
         }
       }
+    } else if (!deletedLocal) {
+      return NextResponse.json(
+        { error: "Memori tidak ditemukan atau tidak dimiliki oleh akun ini." },
+        { status: 404 }
+      );
     }
 
     return NextResponse.json({

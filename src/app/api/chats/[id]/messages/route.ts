@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireRequestSession } from "@/lib/auth/session";
+import { requireRequestSession, verifySameOrigin } from "@/lib/auth/session";
 import {
   fetchConversationById,
   fetchConversationMessages,
@@ -24,7 +24,13 @@ export async function GET(
     }
 
     const chat = await fetchConversationById(chatId);
-    if (chat && chat.user_id !== auth.session.userId) {
+    if (!chat) {
+      return NextResponse.json(
+        { error: "Percakapan tidak ditemukan.", messages: [] },
+        { status: 404 }
+      );
+    }
+    if (chat.user_id !== auth.session.userId) {
       return NextResponse.json(
         { error: "Anda tidak memiliki akses ke percakapan ini." },
         { status: 403 }
@@ -42,6 +48,13 @@ export async function PATCH(
   req: Request,
   { params }: { params: { id: string } }
 ) {
+  if (!verifySameOrigin(req)) {
+    return NextResponse.json(
+      { error: "Permintaan lintas asal ditolak." },
+      { status: 403 }
+    );
+  }
+
   const auth = await requireRequestSession(req);
   if (!auth.ok) return auth.response;
 

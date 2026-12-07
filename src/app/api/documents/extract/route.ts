@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { AISettingsScope } from "@/lib/ai/settings";
-import { requireRequestSession } from "@/lib/auth/session";
+import {
+  getAISettingsScopeFromSession,
+  getClientIp,
+  requireRequestSession,
+  verifySameOrigin,
+} from "@/lib/auth/session";
 import {
   DocumentExtractionError,
   extractDocumentAttachment,
@@ -12,8 +17,22 @@ export const maxDuration = 45;
 
 export async function POST(req: Request) {
   try {
-    const ip = req.headers.get("x-forwarded-for") || "anonymous_client";
-    const rateCheck = checkRateLimit(`doc_extract:${ip}`, 30, 60 * 1000);
+    if (!verifySameOrigin(req)) {
+      return NextResponse.json(
+        { error: "Permintaan lintas asal ditolak." },
+        { status: 403 }
+      );
+    }
+
+    const auth = await requireRequestSession(req);
+    if (!auth.ok) return auth.response;
+
+    const ip = getClientIp(req);
+    const rateCheck = checkRateLimit(
+      `doc_extract:${auth.session.userId}:${ip}`,
+      30,
+      60 * 1000
+    );
     if (!rateCheck.allowed) {
       return NextResponse.json(
         {
@@ -24,16 +43,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const auth = await requireRequestSession(req);
-    if (!auth.ok) return auth.response;
-    const settingsScope: AISettingsScope =
-      auth.session.mode === "guest"
-        ? {
-            mode: "guest",
-            guestId: auth.session.guestId,
-            cookieSettings: auth.session.guestSettings,
-          }
-        : { mode: "user", userId: auth.session.userId };
+    const settingsScope: AISettingsScope = getAISettingsScopeFromSession(
+      auth.session
+    );
 
     const contentType = req.headers.get("content-type") || "";
     if (!contentType.includes("multipart/form-data")) {

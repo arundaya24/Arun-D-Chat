@@ -12,6 +12,7 @@ import {
   validateGoogleEmailAddress,
 } from "@/lib/auth/email";
 import {
+  attachOtpStateCookie,
   attachUserSessionCookie,
   getClientIp,
   mergeUserRecord,
@@ -148,7 +149,7 @@ export async function POST(request: Request) {
         expiresAt: new Date(Date.now() + OTP_TTL_MS).toISOString(),
       });
 
-      return NextResponse.json(
+      const response = NextResponse.json(
         {
           requiresOtp: true,
           challengeId: challenge.id,
@@ -156,6 +157,8 @@ export async function POST(request: Request) {
         },
         { headers: { "Cache-Control": "no-store" } }
       );
+      attachOtpStateCookie(response, request, challenge.id, 0, 600);
+      return response;
     }
 
     return NextResponse.json(

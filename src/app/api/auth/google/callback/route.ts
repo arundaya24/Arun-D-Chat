@@ -16,6 +16,7 @@ import {
   resolveAppOrigin,
 } from "@/lib/auth/google-oauth";
 import {
+  attachOtpStateCookie,
   attachUserSessionCookie,
   getRequestSession,
   GOOGLE_OAUTH_COOKIE,
@@ -172,7 +173,9 @@ export async function GET(request: Request) {
       nextUrl.searchParams.set("authChallenge", challenge.id);
       nextUrl.searchParams.set("authPurpose", "login");
       nextUrl.searchParams.set("authEmail", maskEmailAddress(profile.email));
-      return clearCookie(NextResponse.redirect(nextUrl));
+      const res = clearCookie(NextResponse.redirect(nextUrl));
+      attachOtpStateCookie(res, request, challenge.id, 0, 600);
+      return res;
     }
 
     // Brand-new user via Google OAuth: verify 6-digit OTP & set account password (for AI Settings)
@@ -210,7 +213,9 @@ export async function GET(request: Request) {
     nextUrl.searchParams.set("authChallenge", challenge.id);
     nextUrl.searchParams.set("authPurpose", "google_oauth_signup");
     nextUrl.searchParams.set("authEmail", maskEmailAddress(profile.email));
-    return clearCookie(NextResponse.redirect(nextUrl));
+    const res = clearCookie(NextResponse.redirect(nextUrl));
+    attachOtpStateCookie(res, request, challenge.id, 0, 600);
+    return res;
   } catch (error) {
     if (error instanceof EmailDeliveryConfigError) {
       return redirectWithError(error.message);

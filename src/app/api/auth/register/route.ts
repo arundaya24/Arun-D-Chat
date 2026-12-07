@@ -12,7 +12,11 @@ import {
   sendVerificationOtpEmail,
   validateGoogleEmailAddress,
 } from "@/lib/auth/email";
-import { getClientIp, verifySameOrigin } from "@/lib/auth/session";
+import {
+  attachOtpStateCookie,
+  getClientIp,
+  verifySameOrigin,
+} from "@/lib/auth/session";
 import { createOtpChallenge, findUserByEmail } from "@/lib/auth/store";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { sanitizeUnicode } from "@/lib/utils";
@@ -121,7 +125,7 @@ export async function POST(request: Request) {
       expiresAt: new Date(Date.now() + OTP_TTL_MS).toISOString(),
     });
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         requiresOtp: true,
         challengeId: challenge.id,
@@ -131,6 +135,8 @@ export async function POST(request: Request) {
       },
       { headers: { "Cache-Control": "no-store" } }
     );
+    attachOtpStateCookie(response, request, challenge.id, 0, 600);
+    return response;
   } catch (error) {
     if (error instanceof EmailDeliveryConfigError) {
       return NextResponse.json(

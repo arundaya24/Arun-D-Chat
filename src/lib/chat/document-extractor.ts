@@ -25,6 +25,57 @@ import {
 } from "./documents";
 
 const PDF_OCR_TIMEOUT_MS = 28_000;
+const MAX_ZIP_ENTRIES = 500;
+const MAX_ZIP_UNCOMPRESSED_BYTES = 40 * 1024 * 1024;
+const MAX_ZIP_COMPRESSION_RATIO = 120;
+const MAX_XLSX_SHEETS = 50;
+const MAX_PPTX_SLIDES = 200;
+
+async function assertSafeZipArchive(bytes: Uint8Array): Promise<JSZip> {
+  const zip = await JSZip.loadAsync(Buffer.from(bytes));
+  const fileNames = Object.keys(zip.files);
+  if (fileNames.length > MAX_ZIP_ENTRIES) {
+    throw new DocumentExtractionError(
+      "Dokumen berisi terlalu banyak komponen internal dan ditolak demi keamanan.",
+      413
+    );
+  }
+
+  let totalUncompressed = 0;
+  for (const fileName of fileNames) {
+    const entry = zip.files[fileName] as JSZip.JSZipObject & {
+      _data?: { uncompressedSize?: number };
+    };
+    const uncompressedSize = entry?._data?.uncompressedSize;
+    if (typeof uncompressedSize === "number" && Number.isFinite(uncompressedSize)) {
+      if (uncompressedSize < 0 || uncompressedSize > MAX_ZIP_UNCOMPRESSED_BYTES) {
+        throw new DocumentExtractionError(
+          "Ukuran komponen internal dokumen melebihi batas aman.",
+          413
+        );
+      }
+      totalUncompressed += uncompressedSize;
+      if (totalUncompressed > MAX_ZIP_UNCOMPRESSED_BYTES) {
+        throw new DocumentExtractionError(
+          "Total ukuran hasil dekompresi dokumen melebihi batas aman 40 MB.",
+          413
+        );
+      }
+    }
+  }
+
+  if (
+    bytes.length > 0 &&
+    totalUncompressed > Math.max(bytes.length * MAX_ZIP_COMPRESSION_RATIO, 20 * 1024 * 1024)
+  ) {
+    throw new DocumentExtractionError(
+      "Rasio kompresi dokumen mencurigakan (indikasi zip bomb) dan ditolak.",
+      413
+    );
+  }
+
+  return zip;
+}
 
 export class DocumentExtractionError extends Error {
   status: number;
@@ -240,7 +291,14 @@ async function extractXlsxSections(bytes: Uint8Array): Promise<{
   sections: DocumentSectionInput[];
   unitLabel: string;
 }> {
+  await assertSafeZipArchive(bytes);
   const sheets = await readXlsxFile(Buffer.from(bytes));
+  if (sheets.length > MAX_XLSX_SHEETS) {
+    throw new DocumentExtractionError(
+      `File XLSX memiliki terlalu banyak sheet (maksimal ${MAX_XLSX_SHEETS} sheet).`,
+      413
+    );
+  }
 
   const sections: DocumentSectionInput[] = [];
   let nonEmptySheetCount = 0;
@@ -369,6 +427,7 @@ async function extractDocxSections(bytes: Uint8Array): Promise<{
   sections: DocumentSectionInput[];
   unitLabel: string;
 }> {
+  await assertSafeZipArchive(bytes);
   const buffer = Buffer.from(bytes);
   const htmlResult = await mammoth.convertToHtml({ buffer });
   let sections = htmlResult.value ? convertDocxHtmlToSections(htmlResult.value) : [];
@@ -464,11 +523,14 @@ function parsePptxNotesXml(notesXml: string): string {
   return lines.join("\n").trim();
 }
 
-async function extractPptxSections(bytes: Uint8Array): Promise<{
+async function extractPptxSections(
+  bytes: Uint8Array,
+  preloadedZip?: JSZip
+): Promise<{
   sections: DocumentSectionInput[];
   unitLabel: string;
 }> {
-  const zip = await JSZip.loadAsync(Buffer.from(bytes));
+  const zip = preloadedZip || (await assertSafeZipArchive(bytes));
   const slideEntries = Object.keys(zip.files)
     .map((path) => {
       const match = /^ppt\/slides\/slide(\d+)\.xml$/i.exec(path);
@@ -480,6 +542,12 @@ async function extractPptxSections(bytes: Uint8Array): Promise<{
   if (slideEntries.length === 0) {
     throw new DocumentExtractionError(
       "File PPTX tidak memiliki slide yang dapat dibaca."
+    );
+  }
+  if (slideEntries.length > MAX_PPTX_SLIDES) {
+    throw new DocumentExtractionError(
+      `File PPTX memiliki terlalu banyak slide (maksimal ${MAX_PPTX_SLIDES} slide).`,
+      413
     );
   }
 

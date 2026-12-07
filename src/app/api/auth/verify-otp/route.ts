@@ -2,15 +2,19 @@ import { NextResponse } from "next/server";
 import {
   decryptAuthBlob,
   hashPassword,
+  hashToken,
   validatePasswordStrength,
   verifyOtpHash,
 } from "@/lib/auth/crypto";
 import { verifySupabaseEmailOtp } from "@/lib/auth/email";
 import {
+  attachOtpStateCookie,
   attachUserSessionCookie,
+  clearOtpStateCookie,
   getClientIp,
   getRequestSession,
   mergeUserRecord,
+  readOtpStateFromRequest,
   verifySameOrigin,
 } from "@/lib/auth/session";
 import {
@@ -60,6 +64,18 @@ export async function POST(request: Request) {
       );
     }
 
+    const challengeRate = checkRateLimit(
+      `auth-verify-cid:${hashToken(challengeId).slice(0, 24)}`,
+      10,
+      10 * 60 * 1000
+    );
+    if (!challengeRate.allowed) {
+      return NextResponse.json(
+        { error: "Terlalu banyak percobaan pada kode ini. Silakan ulangi proses." },
+        { status: 429, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     const challenge = await getOtpChallengeById(challengeId);
     if (!challenge) {
       return NextResponse.json(
@@ -67,6 +83,36 @@ export async function POST(request: Request) {
         { status: 404, headers: { "Cache-Control": "no-store" } }
       );
     }
+
+    const isStatelessOtp = challengeId.startsWith("otp2.");
+    const otpCookieState = isStatelessOtp
+      ? readOtpStateFromRequest(request)
+      : null;
+    if (isStatelessOtp) {
+      if (!otpCookieState || otpCookieState.cidHash !== hashToken(challengeId)) {
+        return NextResponse.json(
+          {
+            error:
+              "Kode verifikasi sudah digunakan atau sesi verifikasi tidak cocok. Silakan ulangi.",
+          },
+          { status: 400, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+      if (otpCookieState.attempts >= MAX_OTP_ATTEMPTS) {
+        return NextResponse.json(
+          {
+            error:
+              "Batas percobaan kode verifikasi terlampaui. Silakan ulangi proses login/daftar.",
+          },
+          { status: 429, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+    }
+
+    const effectiveAttempts = Math.max(
+      challenge.attempts,
+      otpCookieState?.attempts ?? 0
+    );
 
     if (challenge.consumed_at) {
       return NextResponse.json(
@@ -82,7 +128,7 @@ export async function POST(request: Request) {
       );
     }
 
-    if (challenge.attempts >= MAX_OTP_ATTEMPTS) {
+    if (effectiveAttempts >= MAX_OTP_ATTEMPTS) {
       return NextResponse.json(
         {
           error:
@@ -102,10 +148,10 @@ export async function POST(request: Request) {
             challenge.code_hash
           );
     if (!isMatch) {
-      const nextAttempts = challenge.attempts + 1;
+      const nextAttempts = effectiveAttempts + 1;
       await updateOtpChallenge(challenge.id, { attempts: nextAttempts });
       const remaining = Math.max(0, MAX_OTP_ATTEMPTS - nextAttempts);
-      return NextResponse.json(
+      const failResponse = NextResponse.json(
         {
           error:
             remaining > 0
@@ -114,6 +160,24 @@ export async function POST(request: Request) {
         },
         { status: 401, headers: { "Cache-Control": "no-store" } }
       );
+      if (isStatelessOtp) {
+        if (remaining <= 0) {
+          clearOtpStateCookie(failResponse, request);
+        } else {
+          const remainingTtl = Math.max(
+            60,
+            Math.ceil((new Date(challenge.expires_at).getTime() - Date.now()) / 1000)
+          );
+          attachOtpStateCookie(
+            failResponse,
+            request,
+            challengeId,
+            nextAttempts,
+            remainingTtl
+          );
+        }
+      }
+      return failResponse;
     }
 
     const consumedAt = new Date().toISOString();
@@ -162,6 +226,7 @@ export async function POST(request: Request) {
         request,
         createdUser.session_version || 1
       );
+      clearOtpStateCookie(response, request);
       return response;
     }
 
@@ -215,6 +280,7 @@ export async function POST(request: Request) {
         request,
         user.session_version || 1
       );
+      clearOtpStateCookie(response, request);
       return response;
     }
 
@@ -249,6 +315,7 @@ export async function POST(request: Request) {
         request,
         updatedUser.session_version || 1
       );
+      clearOtpStateCookie(response, request);
       return response;
     }
 
@@ -307,6 +374,7 @@ export async function POST(request: Request) {
         { headers: { "Cache-Control": "no-store" } }
       );
       await attachUserSessionCookie(response, updated, request);
+      clearOtpStateCookie(response, request);
       return response;
     }
 

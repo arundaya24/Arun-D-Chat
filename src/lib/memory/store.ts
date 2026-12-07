@@ -7,7 +7,9 @@ declare global {
   var __local_memories_mtime: number | undefined;
 }
 
-const DATA_DIR = path.join(process.cwd(), ".data");
+const DATA_DIR = process.env.VERCEL
+  ? path.join("/tmp", ".arun-data")
+  : path.join(process.cwd(), ".data");
 const DATA_FILE = path.join(DATA_DIR, "memory_store.json");
 
 function ensureStorageLoaded() {
@@ -91,12 +93,12 @@ export const localMemoriesStore = {
     return memory;
   },
 
-  deleteMemory(id: string): boolean {
+  deleteMemory(id: string, userId?: string): boolean {
     ensureStorageLoaded();
     if (!globalThis.__local_memories) return false;
     const initialLen = globalThis.__local_memories.length;
-    globalThis.__local_memories = globalThis.__local_memories.filter(
-      (m) => m.id !== id
+    globalThis.__local_memories = globalThis.__local_memories.filter((m) =>
+      userId ? !(m.id === id && m.user_id === userId) : m.id !== id
     );
     if (globalThis.__local_memories.length < initialLen) {
       persistStorage();

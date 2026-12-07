@@ -1,10 +1,19 @@
 import { NextResponse } from "next/server";
-import { requireRequestSession } from "@/lib/auth/session";
+import { getClientIp, requireRequestSession } from "@/lib/auth/session";
 import { searchUserConversations } from "@/lib/chat/database";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 export async function GET(req: Request) {
   const auth = await requireRequestSession(req);
   if (!auth.ok) return auth.response;
+
+  const ip = getClientIp(req);
+  if (!checkRateLimit(`chats-search:${auth.session.userId}:${ip}`, 45, 60 * 1000).allowed) {
+    return NextResponse.json(
+      { error: "Terlalu banyak permintaan pencarian." },
+      { status: 429 }
+    );
+  }
 
   if (auth.session.mode === "guest") {
     return NextResponse.json({ results: [] });

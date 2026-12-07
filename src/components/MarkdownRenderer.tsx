@@ -317,7 +317,8 @@ function createPreviewDocument(language: string, code: string): string {
   }
 
   if (normalizedLanguage === "css") {
-    return `<!doctype html><html><head>${securityHead}<style>${code}</style></head><body>
+    const safeCss = code.replace(/<\/style/gi, "\\3C /style");
+    return `<!doctype html><html><head>${securityHead}<style>${safeCss}</style></head><body>
       <main class="preview-sample">
         <h1>CSS preview</h1>
         <p>Example content for your styles.</p>
@@ -325,6 +326,8 @@ function createPreviewDocument(language: string, code: string): string {
       </main>
     </body></html>`;
   }
+
+  const safeJs = code.replace(/<\/script/gi, "<\\/script");
 
   const consoleBootstrap = `(() => {
     const output = document.getElementById("preview-console");
@@ -356,7 +359,7 @@ function createPreviewDocument(language: string, code: string): string {
     body { margin: 0; padding: 12px; font: 13px ui-monospace, monospace; }
     #preview-console { white-space: pre-wrap; overflow-wrap: anywhere; }
   </style></head><body><main id="preview-root"></main><pre id="preview-console"></pre>
-    <script>${consoleBootstrap}</script><script>${code}</script>
+    <script>${consoleBootstrap}</script><script>${safeJs}</script>
   </body></html>`;
 }
 

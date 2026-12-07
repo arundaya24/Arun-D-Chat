@@ -26,6 +26,8 @@ export const USER_KEYS_COOKIE = "arun_user_keys";
 export const GUEST_SESSION_COOKIE = "arun_guest";
 export const GUEST_KEYS_COOKIE = "arun_guest_keys";
 export const GOOGLE_OAUTH_COOKIE = "arun_google_oauth";
+export const OTP_STATE_COOKIE = "arun_otp_state";
+const OTP_STATE_AAD = "arun-otp-state:v1";
 const SESSION_DURATION_SECONDS = 7 * 24 * 60 * 60; // 7 days
 const STATELESS_SESSION_PREFIX = "v2.";
 const ENCRYPTED_SESSION_PREFIX = "v3.";
@@ -101,29 +103,79 @@ export function parseCookieHeader(
 }
 
 export function getClientIp(request: Request): string {
+  const trustedSingleHeaders = [
+    request.headers.get("x-vercel-forwarded-for"),
+    request.headers.get("cf-connecting-ip"),
+    request.headers.get("x-real-ip"),
+  ];
+  for (const header of trustedSingleHeaders) {
+    if (header) {
+      const first = header.split(",")[0].trim();
+      if (first) return first.slice(0, 64);
+    }
+  }
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
-    return forwarded.split(",")[0].trim() || "unknown";
+    const parts = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (parts.length > 0) {
+      // Rightmost entry in x-forwarded-for is appended by the nearest proxy
+      return parts[parts.length - 1].slice(0, 64);
+    }
   }
-  return request.headers.get("x-real-ip")?.trim() || "anonymous_client";
+  return "anonymous_client";
 }
 
 export function verifySameOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  const candidateHosts = [
-    ...(request.headers.get("x-forwarded-host")?.split(",") || []),
-    request.headers.get("host") || "",
-  ]
-    .map((h) => h.trim().toLowerCase())
-    .filter(Boolean);
-  if (candidateHosts.length === 0) return true;
-  try {
-    const parsedOrigin = new URL(origin);
-    return candidateHosts.includes(parsedOrigin.host.toLowerCase());
-  } catch {
+  const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (secFetchSite === "cross-site") {
     return false;
   }
+
+  const candidateHosts = new Set<string>();
+  const addHost = (raw: string | undefined | null) => {
+    if (!raw) return;
+    for (const part of raw.split(",")) {
+      const cleaned = part.trim().toLowerCase();
+      if (cleaned) candidateHosts.add(cleaned);
+    }
+  };
+
+  addHost(request.headers.get("x-forwarded-host"));
+  addHost(request.headers.get("host"));
+  addHost(process.env.VERCEL_URL);
+  addHost(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  const configuredOrigin = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (configuredOrigin) {
+    try {
+      candidateHosts.add(new URL(configuredOrigin).host.toLowerCase());
+    } catch {}
+  }
+
+  const origin = request.headers.get("origin");
+  if (origin) {
+    if (candidateHosts.size === 0) return true;
+    try {
+      const parsedOrigin = new URL(origin);
+      return candidateHosts.has(parsedOrigin.host.toLowerCase());
+    } catch {
+      return false;
+    }
+  }
+
+  const referer = request.headers.get("referer");
+  if (referer && candidateHosts.size > 0) {
+    try {
+      const parsedReferer = new URL(referer);
+      return candidateHosts.has(parsedReferer.host.toLowerCase());
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 export function isSecureRequest(request?: Request): boolean {
@@ -265,6 +317,73 @@ function decryptStatelessUserSession(
   } catch {
     return null;
   }
+}
+
+export interface StatelessOtpCookieState {
+  cidHash: string;
+  attempts: number;
+  exp: number;
+}
+
+export function attachOtpStateCookie(
+  response: NextResponse,
+  request: Request,
+  challengeId: string,
+  attempts = 0,
+  ttlSeconds = 600
+): void {
+  const payload: StatelessOtpCookieState = {
+    cidHash: hashToken(challengeId),
+    attempts,
+    exp: Date.now() + ttlSeconds * 1000,
+  };
+  response.cookies.set(
+    OTP_STATE_COOKIE,
+    encryptAuthBlob(payload, OTP_STATE_AAD),
+    {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: isSecureRequest(request),
+      path: "/",
+      maxAge: Math.max(60, ttlSeconds),
+    }
+  );
+}
+
+export function readOtpStateFromRequest(
+  request: Request
+): StatelessOtpCookieState | null {
+  const cookies = parseCookieHeader(request.headers.get("cookie"));
+  const raw = cookies[OTP_STATE_COOKIE];
+  if (!raw) return null;
+  try {
+    const state = decryptAuthBlob<StatelessOtpCookieState>(raw, OTP_STATE_AAD);
+    if (
+      !state ||
+      typeof state.cidHash !== "string" ||
+      typeof state.attempts !== "number" ||
+      typeof state.exp !== "number" ||
+      state.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return state;
+  } catch {
+    return null;
+  }
+}
+
+export function clearOtpStateCookie(
+  response: NextResponse,
+  request: Request
+): void {
+  response.cookies.set(OTP_STATE_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isSecureRequest(request),
+    path: "/",
+    maxAge: 0,
+  });
 }
 
 export function readUserKeysFromCookies(
@@ -595,6 +714,7 @@ export async function clearAllAuthCookies(
     GUEST_SESSION_COOKIE,
     GUEST_KEYS_COOKIE,
     GOOGLE_OAUTH_COOKIE,
+    OTP_STATE_COOKIE,
   ]) {
     response.cookies.set(name, "", {
       httpOnly: true,

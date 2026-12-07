@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireRequestSession } from "@/lib/auth/session";
+import { requireRequestSession, verifySameOrigin } from "@/lib/auth/session";
 import {
   fetchConversationById,
   fetchConversationModelPreference,
@@ -60,6 +60,13 @@ export async function GET(request: Request, { params }: RouteParams) {
 }
 
 export async function PUT(request: Request, { params }: RouteParams) {
+  if (!verifySameOrigin(request)) {
+    return NextResponse.json(
+      { error: "Permintaan lintas asal ditolak." },
+      { status: 403 }
+    );
+  }
+
   const auth = await requireRequestSession(request);
   if (!auth.ok) return auth.response;
 
