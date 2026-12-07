@@ -27,8 +27,12 @@ export async function GET(req: Request) {
   try {
     const chats = await fetchUserConversations(auth.session.userId);
     return NextResponse.json({ chats: chats || [] });
-  } catch {
-    return NextResponse.json({ chats: [] });
+  } catch (error) {
+    console.error("Gagal memuat riwayat chat:", error);
+    return NextResponse.json(
+      { error: "Gagal memuat riwayat chat dari penyimpanan persisten." },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
   }
 }
 
@@ -99,18 +103,11 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json({ chat }, { status: 201 });
-  } catch {
+  } catch (error) {
+    console.error("Gagal membuat percakapan:", error);
     return NextResponse.json(
-      {
-        chat: {
-          id: crypto.randomUUID(),
-          title: "Percakapan Baru",
-          user_id: auth.session.userId,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        },
-      },
-      { status: 500 }
+      { error: "Gagal menyimpan percakapan baru secara permanen." },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

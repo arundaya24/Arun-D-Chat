@@ -890,8 +890,16 @@ function ChatWorkspace() {
       try {
         const res = await fetch(`/api/chats/${chatId}/messages`, {
           signal: controller.signal,
+          cache: "no-store",
         });
         const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(
+            typeof data.error === "string"
+              ? data.error
+              : "Gagal memuat histori pesan."
+          );
+        }
 
         if (loadingChatIdRef.current === chatId) {
           if (data.messages && Array.isArray(data.messages)) {
@@ -1419,6 +1427,13 @@ function ChatWorkspace() {
           });
 
           const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(
+              typeof data.error === "string"
+                ? data.error
+                : t("chatCommunicationError")
+            );
+          }
           newChat = data.chat || {
             id: crypto.randomUUID(),
             title: fastTitle,

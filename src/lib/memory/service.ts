@@ -376,6 +376,12 @@ Hasil JSON:`;
 
     const supabaseConfigured = isSupabaseConfigured();
     const supabase = supabaseConfigured ? getSupabaseAdmin() : null;
+    if (!supabase && process.env.VERCEL) {
+      throw new Error(
+        "Supabase harus dikonfigurasi agar memori dapat disimpan permanen di Vercel."
+      );
+    }
+
     let embeddingsConfigured = false;
     if (supabase) {
       try {
@@ -397,13 +403,14 @@ Hasil JSON:`;
           (candidate) => candidate === item.category
         ) || "general";
 
-      localMemoriesStore.addMemory({
-        user_id: userId,
-        content,
-        category,
-      });
-
-      if (!supabase) continue;
+      if (!supabase) {
+        localMemoriesStore.addMemory({
+          user_id: userId,
+          content,
+          category,
+        });
+        continue;
+      }
 
       try {
         let newEmbedding: number[] | undefined;
@@ -438,7 +445,13 @@ Hasil JSON:`;
         if (error) {
           throw error;
         }
+        localMemoriesStore.addMemory({
+          user_id: userId,
+          content,
+          category,
+        });
       } catch (error) {
+        if (process.env.VERCEL) throw error;
         console.warn(
           "Memori tidak tersimpan secara persisten di Supabase:",
           error instanceof Error ? error.message : "kesalahan tidak diketahui"
@@ -447,6 +460,7 @@ Hasil JSON:`;
     }
   } catch (err) {
     console.warn("Latar belakang ekstraksi memori dilewati:", err);
+    if (process.env.VERCEL) throw err;
   }
 }
 

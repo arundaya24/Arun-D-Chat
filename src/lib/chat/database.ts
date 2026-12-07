@@ -23,28 +23,51 @@ export async function fetchUserConversations(
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     if (supabase) {
-      try {
-        const { data: convData, error: convErr } = await supabase
+      const [conversationsResult, chatsResult] = await Promise.all([
+        supabase
           .from("conversations")
           .select("id, user_id, title, created_at, updated_at")
           .eq("user_id", userId)
-          .order("updated_at", { ascending: false });
-
-        if (!convErr && convData) {
-          return convData;
-        }
-
-        const { data: chatData, error: chatErr } = await supabase
+          .order("updated_at", { ascending: false }),
+        supabase
           .from("chats")
           .select("id, user_id, title, created_at, updated_at")
           .eq("user_id", userId)
-          .order("updated_at", { ascending: false });
+          .order("updated_at", { ascending: false }),
+      ]);
 
-        if (!chatErr && chatData) {
-          return chatData;
+      if (conversationsResult.error && chatsResult.error) {
+        throw new Error(
+          "Gagal membaca riwayat chat dari penyimpanan persisten."
+        );
+      }
+
+      const conversations = new Map<string, ChatSession>();
+      for (const chat of [
+        ...(conversationsResult.data || []),
+        ...(chatsResult.data || []),
+      ]) {
+        const existing = conversations.get(chat.id);
+        if (
+          !existing ||
+          new Date(chat.updated_at).getTime() >
+            new Date(existing.updated_at).getTime()
+        ) {
+          conversations.set(chat.id, chat);
         }
-      } catch (err) {}
+      }
+      return Array.from(conversations.values()).sort(
+        (a, b) =>
+          new Date(b.updated_at).getTime() -
+          new Date(a.updated_at).getTime()
+      );
     }
+  }
+
+  if (process.env.VERCEL) {
+    throw new Error(
+      "Supabase harus dikonfigurasi agar riwayat chat tersimpan permanen di Vercel."
+    );
   }
 
   return localChatsStore.getConversations(userId);
@@ -57,45 +80,49 @@ export async function createNewConversation(payload: {
 }): Promise<ChatSession> {
   const local = localChatsStore.createConversation(payload);
 
-  if (isSupabaseConfigured()) {
-    const supabase = getSupabaseAdmin();
-    if (supabase) {
-      try {
-        const { data, error } = await supabase
-          .from("conversations")
-          .insert({
-            id: local.id,
-            user_id: local.user_id,
-            title: local.title,
-            created_at: local.created_at,
-            updated_at: local.updated_at,
-          })
-          .select()
-          .maybeSingle();
-
-        if (!error && data) {
-          return data;
-        }
-
-        const { data: fallbackData } = await supabase
-          .from("chats")
-          .insert({
-            id: local.id,
-            user_id: local.user_id,
-            title: local.title,
-            created_at: local.created_at,
-            updated_at: local.updated_at,
-          })
-          .select()
-          .maybeSingle();
-
-        if (fallbackData) {
-          return fallbackData;
-        }
-      } catch (err) {}
+  const supabase = isSupabaseConfigured() ? getSupabaseAdmin() : null;
+  if (!supabase) {
+    if (process.env.VERCEL) {
+      throw new Error(
+        "Supabase harus dikonfigurasi agar riwayat chat tersimpan permanen di Vercel."
+      );
     }
+    return local;
   }
 
+  const { data, error } = await supabase
+    .from("conversations")
+    .insert({
+      id: local.id,
+      user_id: local.user_id,
+      title: local.title,
+      created_at: local.created_at,
+      updated_at: local.updated_at,
+    })
+    .select()
+    .maybeSingle();
+  if (!error && data) return data;
+
+  const { data: fallbackData, error: fallbackError } = await supabase
+    .from("chats")
+    .insert({
+      id: local.id,
+      user_id: local.user_id,
+      title: local.title,
+      created_at: local.created_at,
+      updated_at: local.updated_at,
+    })
+    .select()
+    .maybeSingle();
+
+  if (!fallbackError && fallbackData) return fallbackData;
+  if (process.env.VERCEL) {
+    throw new Error(
+      `Gagal menyimpan chat secara permanen: ${
+        fallbackError?.message || error?.message || "database tidak tersedia"
+      }`
+    );
+  }
   return local;
 }
 
@@ -105,24 +132,34 @@ export async function fetchConversationById(
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     if (supabase) {
-      try {
-        const { data: convData, error: convErr } = await supabase
-          .from("conversations")
-          .select("id, user_id, title, created_at, updated_at")
-          .eq("id", id)
-          .maybeSingle();
+      const { data: convData, error: convError } = await supabase
+        .from("conversations")
+        .select("id, user_id, title, created_at, updated_at")
+        .eq("id", id)
+        .maybeSingle();
+      if (!convError && convData) return convData;
 
-        if (!convErr && convData) return convData;
+      const { data: chatData, error: chatError } = await supabase
+        .from("chats")
+        .select("id, user_id, title, created_at, updated_at")
+        .eq("id", id)
+        .maybeSingle();
+      if (!chatError && chatData) return chatData;
 
-        const { data: chatData, error: chatErr } = await supabase
-          .from("chats")
-          .select("id, user_id, title, created_at, updated_at")
-          .eq("id", id)
-          .maybeSingle();
-
-        if (!chatErr && chatData) return chatData;
-      } catch (err) {}
+      if (convError && chatError && process.env.VERCEL) {
+        throw new Error(
+          "Gagal membaca percakapan dari penyimpanan persisten."
+        );
+      }
+    } else if (process.env.VERCEL) {
+      throw new Error(
+        "Supabase tidak tersedia untuk membaca percakapan di Vercel."
+      );
     }
+  } else if (process.env.VERCEL) {
+    throw new Error(
+      "Supabase harus dikonfigurasi agar riwayat chat dapat dibaca di Vercel."
+    );
   }
 
   return localChatsStore.getConversation(id);
@@ -248,40 +285,54 @@ export async function fetchConversationMessages(
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseAdmin();
     if (supabase) {
-      try {
-        const { data: msgData, error: msgErr } = await supabase
-          .from("messages")
-          .select("id, role, content, created_at")
-          .eq("conversation_id", conversationId)
-          .order("created_at", { ascending: true });
+      const { data: messageData, error: messageError } = await supabase
+        .from("messages")
+        .select("id, role, content, created_at")
+        .eq("conversation_id", conversationId)
+        .order("created_at", { ascending: true });
 
-        if (!msgErr && msgData && msgData.length > 0) {
-          return msgData.map((m) => ({
-            id: m.id,
-            conversation_id: conversationId,
-            role: m.role,
-            content: m.content,
-            created_at: m.created_at,
-          }));
-        }
+      if (!messageError && messageData?.length) {
+        return messageData.map((message) => ({
+          id: message.id,
+          conversation_id: conversationId,
+          role: message.role,
+          content: message.content,
+          created_at: message.created_at,
+        }));
+      }
 
-        const { data: legacyData, error: legacyErr } = await supabase
-          .from("messages")
-          .select("id, role, content, created_at")
-          .eq("chat_id", conversationId)
-          .order("created_at", { ascending: true });
+      const { data: legacyData, error: legacyError } = await supabase
+        .from("messages")
+        .select("id, role, content, created_at")
+        .eq("chat_id", conversationId)
+        .order("created_at", { ascending: true });
 
-        if (!legacyErr && legacyData && legacyData.length > 0) {
-          return legacyData.map((m) => ({
-            id: m.id,
-            conversation_id: conversationId,
-            role: m.role,
-            content: m.content,
-            created_at: m.created_at,
-          }));
-        }
-      } catch (err) {}
+      if (!legacyError && legacyData?.length) {
+        return legacyData.map((message) => ({
+          id: message.id,
+          conversation_id: conversationId,
+          role: message.role,
+          content: message.content,
+          created_at: message.created_at,
+        }));
+      }
+
+      if (messageError && legacyError && process.env.VERCEL) {
+        throw new Error(
+          "Gagal membaca pesan dari penyimpanan persisten."
+        );
+      }
+
+      if (process.env.VERCEL) return [];
+    } else if (process.env.VERCEL) {
+      throw new Error(
+        "Supabase tidak tersedia untuk membaca pesan chat di Vercel."
+      );
     }
+  } else if (process.env.VERCEL) {
+    throw new Error(
+      "Supabase harus dikonfigurasi agar riwayat chat dapat dibaca di Vercel."
+    );
   }
 
   return localChatsStore.getMessages(conversationId);
@@ -403,63 +454,76 @@ export async function persistChatMessagesPair(
   const safeUserContent = sanitizeUnicode(userContent);
   const safeAssistantContent = sanitizeUnicode(assistantContent);
 
+  const supabase = isSupabaseConfigured() ? getSupabaseAdmin() : null;
+  if (!supabase && process.env.VERCEL) {
+    throw new Error(
+      "Supabase harus dikonfigurasi agar pesan chat tersimpan permanen di Vercel."
+    );
+  }
+
+  if (supabase) {
+    const { error: messageError } = await supabase.from("messages").insert([
+      {
+        conversation_id: conversationId,
+        role: "user",
+        content: safeUserContent,
+      },
+      {
+        conversation_id: conversationId,
+        role: "assistant",
+        content: safeAssistantContent,
+      },
+    ]);
+
+    if (messageError) {
+      const { error: legacyError } = await supabase.from("messages").insert([
+        {
+          chat_id: conversationId,
+          role: "user",
+          content: safeUserContent,
+        },
+        {
+          chat_id: conversationId,
+          role: "assistant",
+          content: safeAssistantContent,
+        },
+      ]);
+      if (legacyError) {
+        throw new Error(
+          `Gagal menyimpan pesan chat: ${legacyError.message}`
+        );
+      }
+    }
+
+    const now = new Date().toISOString();
+    const { error: conversationError } = await supabase
+      .from("conversations")
+      .update({ updated_at: now })
+      .eq("id", conversationId);
+    if (conversationError) {
+      const { error: legacyConversationError } = await supabase
+        .from("chats")
+        .update({ updated_at: now })
+        .eq("id", conversationId);
+      if (legacyConversationError) {
+        console.warn(
+          "Gagal memperbarui waktu percakapan:",
+          legacyConversationError.message
+        );
+      }
+    }
+  }
+
   localChatsStore.addMessage({
     conversation_id: conversationId,
     role: "user",
     content: safeUserContent,
   });
-
   localChatsStore.addMessage({
     conversation_id: conversationId,
     role: "assistant",
     content: safeAssistantContent,
   });
-
-  if (isSupabaseConfigured()) {
-    const supabase = getSupabaseAdmin();
-    if (supabase) {
-      const now = new Date().toISOString();
-      try {
-        const { error: msgErr } = await supabase.from("messages").insert([
-          {
-            conversation_id: conversationId,
-            role: "user",
-            content: safeUserContent,
-          },
-          {
-            conversation_id: conversationId,
-            role: "assistant",
-            content: safeAssistantContent,
-          },
-        ]);
-
-        if (msgErr) {
-          await supabase.from("messages").insert([
-            {
-              chat_id: conversationId,
-              role: "user",
-              content: safeUserContent,
-            },
-            {
-              chat_id: conversationId,
-              role: "assistant",
-              content: safeAssistantContent,
-            },
-          ]);
-        }
-
-        await supabase
-          .from("conversations")
-          .update({ updated_at: now })
-          .eq("id", conversationId);
-
-        await supabase
-          .from("chats")
-          .update({ updated_at: now })
-          .eq("id", conversationId);
-      } catch (err) {}
-    }
-  }
 }
 
 export async function replaceConversationUserMessage(

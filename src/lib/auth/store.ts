@@ -432,6 +432,12 @@ export async function createUserRecord(input: {
   googleAvatarUrl?: string | null;
   emailVerified?: boolean;
 }): Promise<AuthUserRecord> {
+  if (!hasSharedPersistentUserStore()) {
+    throw new Error(
+      "Akun tidak dapat dibuat karena penyimpanan persisten Supabase belum dikonfigurasi untuk Vercel."
+    );
+  }
+
   const now = new Date().toISOString();
   const normalizedEmail = input.email.trim().toLowerCase();
   const record: AuthUserRecord = {

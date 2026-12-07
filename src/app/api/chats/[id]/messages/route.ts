@@ -39,8 +39,12 @@ export async function GET(
 
     const messages = await fetchConversationMessages(chatId);
     return NextResponse.json({ messages: messages || [] });
-  } catch {
-    return NextResponse.json({ messages: [] });
+  } catch (error) {
+    console.error("Gagal memuat pesan percakapan:", error);
+    return NextResponse.json(
+      { error: "Gagal memuat pesan dari penyimpanan persisten." },
+      { status: 503, headers: { "Cache-Control": "no-store" } }
+    );
   }
 }
 

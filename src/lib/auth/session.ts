@@ -458,7 +458,8 @@ export async function getRequestSession(
           // Prefer the live record only when the store is shared by all instances
           // (enforces session_version revocation). On Vercel without Supabase the
           // per-lambda /tmp copy may be missing or stale, so trust the encrypted snapshot.
-          const dbRecord = hasSharedPersistentUserStore()
+          const hasSharedStore = hasSharedPersistentUserStore();
+          const dbRecord = hasSharedStore
             ? await findUserById(decrypted.snapshot.uid).catch(() => null)
             : null;
           if (dbRecord) {
@@ -475,7 +476,7 @@ export async function getRequestSession(
                 userSettings: readUserKeysFromCookies(cookies, dbRecord.id),
               };
             }
-          } else if (decrypted.record.email_verified) {
+          } else if (!hasSharedStore && decrypted.record.email_verified) {
             // Cross-lambda fallback when no shared persistent DB is configured (e.g. Vercel without Supabase)
             return {
               mode: "user",
