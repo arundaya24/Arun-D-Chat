@@ -1,39 +1,42 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
-const supabaseServiceRoleKey =
-  process.env.SUPABASE_SERVICE_ROLE_KEY || supabaseAnonKey;
+const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
+const supabaseAnonKey = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim();
+const rawServiceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 
-function isValidSupabaseUrl(url: string): boolean {
+export function isValidSupabaseUrl(url: string): boolean {
   if (!url || typeof url !== "string") return false;
+  const normalized = url.trim();
   if (
-    url.includes("your-supabase-project") ||
-    url.includes("your-project") ||
-    url.includes("example.com")
+    normalized.includes("your-supabase-project") ||
+    normalized.includes("your-project") ||
+    normalized.includes("placeholder") ||
+    normalized.includes("example.com")
   ) {
     return false;
   }
   try {
-    const parsed = new URL(url);
+    const parsed = new URL(normalized);
     return parsed.protocol === "http:" || parsed.protocol === "https:";
   } catch {
     return false;
   }
 }
 
-function isValidSupabaseKey(key: string): boolean {
+export function isValidSupabaseKey(key: string): boolean {
   if (!key || typeof key !== "string") return false;
+  const normalized = key.trim();
   if (
-    key.includes("your-supabase-anon-key") ||
-    key.includes("your-supabase-service-role-key") ||
-    key.includes("your-anon-key") ||
-    key.includes("your-service-role-key")
+    /your-|placeholder|example|changeme/i.test(normalized)
   ) {
     return false;
   }
-  return key.trim().length > 20;
+  return normalized.length > 20;
 }
+
+const supabaseServiceRoleKey = isValidSupabaseKey(rawServiceRoleKey)
+  ? rawServiceRoleKey
+  : supabaseAnonKey;
 
 export function isSupabaseConfigured(): boolean {
   return (

@@ -1,7 +1,7 @@
 import dns from "node:dns/promises";
 import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
-import { isSupabaseConfigured } from "@/lib/supabase";
+import { isValidSupabaseKey, isValidSupabaseUrl } from "@/lib/supabase";
 
 const EMAIL_FORMAT_REGEX =
   /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
@@ -128,14 +128,70 @@ export async function validateGoogleEmailAddress(rawEmail: string): Promise<{
   }
 }
 
+function getSmtpConfig(): {
+  url?: string;
+  host?: string;
+  port?: number;
+  user?: string;
+  pass?: string;
+  from?: string;
+} | null {
+  const smtpUrl = process.env.SMTP_URL?.trim();
+  if (smtpUrl && /^smtps?:\/\//i.test(smtpUrl)) {
+    return {
+      url: smtpUrl,
+      from:
+        process.env.EMAIL_FROM?.trim() ||
+        process.env.SMTP_USER?.trim() ||
+        process.env.GMAIL_USER?.trim() ||
+        undefined,
+    };
+  }
+
+  const smtpUser = (
+    process.env.SMTP_USER ||
+    process.env.GMAIL_USER ||
+    process.env.EMAIL_USER ||
+    ""
+  ).trim();
+  const rawPass = (
+    process.env.SMTP_PASS ||
+    process.env.GMAIL_APP_PASSWORD ||
+    process.env.EMAIL_PASS ||
+    ""
+  ).trim();
+
+  if (!smtpUser || !rawPass) return null;
+
+  const isGmailUser = /@(gmail|googlemail)\.com$/i.test(smtpUser);
+  const smtpHost =
+    process.env.SMTP_HOST?.trim() || (isGmailUser ? "smtp.gmail.com" : "");
+  const smtpPort = Number(process.env.SMTP_PORT || "465");
+  const isGmailHost =
+    isGmailUser || smtpHost.toLowerCase() === "smtp.gmail.com";
+  // Google App Passwords are often pasted with spaces (e.g. "abcd efgh ijkl mnop")
+  const smtpPass = isGmailHost ? rawPass.replace(/\s+/g, "") : rawPass;
+
+  return {
+    host: smtpHost,
+    port: Number.isFinite(smtpPort) ? smtpPort : 465,
+    user: smtpUser,
+    pass: smtpPass,
+    from: process.env.EMAIL_FROM?.trim() || `Arun-D'Chat <${smtpUser}>`,
+  };
+}
+
 function createEphemeralSupabaseAuthClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || "";
-  const anonKey =
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    "";
-  if (!isSupabaseConfigured() || !url || !anonKey) return null;
-  return createClient(url, anonKey, {
+  const url = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
+  const rawAnon = (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim();
+  const rawService = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  const key = isValidSupabaseKey(rawAnon)
+    ? rawAnon
+    : isValidSupabaseKey(rawService)
+      ? rawService
+      : "";
+  if (!isValidSupabaseUrl(url) || !key) return null;
+  return createClient(url, key, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -146,9 +202,7 @@ function createEphemeralSupabaseAuthClient() {
 
 export function isEmailDeliveryConfigured(): boolean {
   const hasResend = Boolean(process.env.RESEND_API_KEY?.trim());
-  const hasSmtp = Boolean(
-    process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim()
-  );
+  const hasSmtp = Boolean(getSmtpConfig());
   const hasSupabaseAuth = Boolean(createEphemeralSupabaseAuthClient());
   return hasResend || hasSmtp || hasSupabaseAuth;
 }
@@ -248,6 +302,9 @@ export async function sendVerificationOtpEmail(params: {
   </body>
 </html>`;
 
+  const smtpConfig = getSmtpConfig();
+  const supabaseAuthClient = createEphemeralSupabaseAuthClient();
+
   const resendKey = process.env.RESEND_API_KEY?.trim();
   if (resendKey) {
     const from =
@@ -268,47 +325,43 @@ export async function sendVerificationOtpEmail(params: {
       signal: AbortSignal.timeout(12_000),
     });
 
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => "");
-      console.error("Resend email delivery failed:", res.status, errBody);
+    if (res.ok) {
+      return { delivered: true, provider: "resend" };
+    }
+
+    const errBody = await res.text().catch(() => "");
+    console.error("Resend email delivery failed:", res.status, errBody);
+    // If another email provider is configured, fall through instead of failing immediately
+    if (!smtpConfig && !supabaseAuthClient) {
       throw new Error(
         "Gagal mengirim kode verifikasi ke email. Pastikan alamat email aktif dan benar."
       );
     }
-
-    return { delivered: true, provider: "resend" };
   }
 
-  const smtpUser = process.env.SMTP_USER?.trim();
-  const smtpPass = process.env.SMTP_PASS?.trim();
-  if (smtpUser && smtpPass) {
-    const smtpHost =
-      process.env.SMTP_HOST?.trim() ||
-      (smtpUser.toLowerCase().endsWith("@gmail.com")
-        ? "smtp.gmail.com"
-        : "");
-    const smtpPort = Number(process.env.SMTP_PORT || "465");
-    if (!smtpHost) {
+  if (smtpConfig) {
+    if (!smtpConfig.url && !smtpConfig.host) {
       throw new EmailDeliveryConfigError(
         "SMTP_HOST belum dikonfigurasi di server."
       );
     }
 
-    const transporter = nodemailer.createTransport({
-      host: smtpHost,
-      port: Number.isFinite(smtpPort) ? smtpPort : 465,
-      secure: smtpPort === 465,
-      auth: {
-        user: smtpUser,
-        pass: smtpPass,
-      },
-      connectionTimeout: 10_000,
-      greetingTimeout: 10_000,
-      socketTimeout: 12_000,
-    });
+    const transporter = smtpConfig.url
+      ? nodemailer.createTransport(smtpConfig.url)
+      : nodemailer.createTransport({
+          host: smtpConfig.host,
+          port: smtpConfig.port ?? 465,
+          secure: (smtpConfig.port ?? 465) === 465,
+          auth: {
+            user: smtpConfig.user!,
+            pass: smtpConfig.pass!,
+          },
+          connectionTimeout: 10_000,
+          greetingTimeout: 10_000,
+          socketTimeout: 12_000,
+        });
 
-    const from =
-      process.env.EMAIL_FROM?.trim() || `Arun-D'Chat <${smtpUser}>`;
+    const from = smtpConfig.from || `Arun-D'Chat <${smtpConfig.user || "no-reply@arun-dchat.app"}>`;
 
     try {
       await transporter.sendMail({
@@ -318,21 +371,21 @@ export async function sendVerificationOtpEmail(params: {
         text: plainText,
         html,
       });
+      return { delivered: true, provider: "smtp" };
     } catch (error) {
       console.error(
         "SMTP email delivery failed:",
         error instanceof Error ? error.message : "unknown"
       );
-      throw new Error(
-        "Gagal mengirim kode verifikasi email melalui SMTP. Periksa konfigurasi SMTP dan alamat email tujuan."
-      );
+      if (!supabaseAuthClient) {
+        throw new Error(
+          "Gagal mengirim kode verifikasi email melalui SMTP. Periksa konfigurasi SMTP (email & App Password) serta alamat email tujuan."
+        );
+      }
     }
-
-    return { delivered: true, provider: "smtp" };
   }
 
   // Fallback: Supabase Built-in Email OTP (works automatically on Vercel with existing Supabase config)
-  const supabaseAuthClient = createEphemeralSupabaseAuthClient();
   if (supabaseAuthClient) {
     const { error } = await supabaseAuthClient.auth.signInWithOtp({
       email: normalizeEmail(params.to),
@@ -355,6 +408,6 @@ export async function sendVerificationOtpEmail(params: {
   }
 
   throw new EmailDeliveryConfigError(
-    "Layanan pengiriman kode verifikasi email belum aktif di server."
+    "Layanan pengiriman kode verifikasi email belum aktif di server. Pemilik situs perlu mengatur SMTP_USER & SMTP_PASS (App Password Gmail) atau RESEND_API_KEY di Environment Variables."
   );
 }
