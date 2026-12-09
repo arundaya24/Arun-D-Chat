@@ -1,102 +1,80 @@
 # Arun-D'Chat
 
-Aplikasi web AI Chatbot full-stack berbasis Next.js 14 App Router dan TypeScript. Proyek ini dibangun dengan dukungan streaming teks real-time melalui Vercel AI SDK, penataan tata letak pesan dua arah (user di kanan, AI di kiri), serta sistem memori jangka panjang otomatis menggunakan database vektor (Supabase pgvector).
-
-Arsitektur model chat mendukung Google Gemini, OpenAI, Anthropic Claude, Groq, dan OpenRouter. Daftar model aktif diambil dari API katalog resmi masing-masing provider; key tetap berada di backend.
-
----
-
-## Tech Stack
-
-- **Framework**: Next.js 14.2 (App Router)
-- **Bahasa**: TypeScript 5
-- **Styling**: Tailwind CSS
-- **Ikon**: Lucide React
-- **AI Integration**: Vercel AI SDK (`ai`, provider Google/OpenAI/Anthropic, endpoint OpenAI-compatible Groq/OpenRouter)
-- **Database & Vektor**: Supabase (PostgreSQL + pgvector)
-- **Markdown & Syntax Highlighting**: React Markdown, Remark GFM, Rehype Highlight (dimuat secara dinamis di sisi klien)
-
----
+Arun-D'Chat adalah aplikasi chat AI full-stack berbasis **Next.js 14 App Router** dan **TypeScript**. Aplikasi mendukung beberapa provider AI, riwayat percakapan, autentikasi pengguna, pencarian percakapan, lampiran gambar/dokumen, pencarian web, serta memori jangka panjang berbasis vektor.
 
 ## Fitur Utama
 
-- **Streaming Respon Real-Time**: Respon teks mengalir bertahap menggunakan protokol data stream dari Vercel AI SDK.
-- **Konteks Halaman Web**: Hingga tiga URL HTTP/HTTPS publik di pesan terbaru dibaca; URL jawaban yang lolos verifikasi otomatis dirender sebagai tautan klik, termasuk URL teks biasa dan format Markdown.
-- **Multi-Model & Multi-Provider**: Selector model per percakapan, katalog model aktif, indikator context window berdasarkan token usage provider, dan fallback berurutan ke provider lain sebelum token pertama dikirim.
-- **AI Response Mode**: Pilih Fast, Balanced (default), atau Deep Thinking dari composer. Preferensi disimpan di browser; mode membatasi output token, dan `reasoning_effort` hanya dikirim untuk model OpenAI reasoning yang mendukungnya. Provider/model lain memakai instruksi mode sebagai fallback tanpa mengganti model.
-- **AI Model Lifecycle Checker**: Tampilan katalog diperbarui setiap lima menit, hasil daftar API di-cache server selama satu menit, dan dokumentasi lifecycle resmi diperiksa setiap enam jam. Model aktif, deprecated, retired, dan sementara tidak tersedia dibedakan; model retired atau yang belum dapat diverifikasi tidak bisa dipilih. Rekomendasi migrasi ditampilkan bila dokumentasi provider menyediakannya. Error autentikasi, izin, dan endpoint tidak dianggap sebagai bukti model retired.
-- Label **Free/Paid** mengikuti tier yang dipublikasikan untuk model; label Free menandakan tersedianya tier gratis, bukan jaminan kuota atau biaya untuk setiap akun.
-- **Credential Backend Terenkripsi**: Key provider yang dimasukkan di Settings dienkripsi dengan AES-256-GCM sebelum disimpan.
-- **Tata Letak Percakapan Asimetris**: Pesan pengguna berada di sisi kanan dengan bubble yang menyesuaikan panjang teks, sedangkan respon AI berada di sisi kiri dengan ruang baca penuh.
-- **Memori Jangka Panjang Otomatis (Self-Learning)**: Setiap putaran percakapan dianalisis oleh model ringan di latar belakang (*background task*). Fakta penting atau preferensi pengguna diekstraksi, dibuat representasi vektornya, dan disimpan ke database vektor setelah melalui proses deduplikasi.
-- **Kesadaran Temporal & Sistem Real-Time**: Akses dinamis ke zona waktu lokal pengguna (misal: `Asia/Jakarta`), nama hari saat ini (Senin - Minggu), tanggal & jam lokal presisi, serta identifikasi sistem operasi perangkat. AI memiliki kesadaran waktu nyata tanpa batas cutoff pengetahuan.
-- **Context Retrieval (RAG)**: Sebelum AI menyusun jawaban, sistem mencari potongan memori terdahulu yang paling relevan melalui pencarian *cosine similarity* dan menyuntikkannya ke dalam *system prompt*.
-- **System Prompt Anti-Halusinasi**: Instruksi sistem dikonfigurasi agar AI memberikan jawaban yang logis, objektif, terstruktur, langsung ke inti permasalahan, dan mengakui batasan jika informasi tidak pasti.
-- **Sidebar Riwayat Percakapan**: Navigasi riwayat chat dengan dukungan pembuatan sesi baru, penghapusan sesi, dan penamaan judul chat otomatis dari pesan pertama.
-- **Modal Kelola Memori**: Antarmuka untuk melihat daftar fakta yang tersimpan di database vektor, menyaring berdasarkan kategori, menambahkan memori manual, atau menghapus data yang tidak lagi relevan.
-- **Graceful Storage Fallback**: Tanpa Supabase, sesi chat dan preferensi model disimpan lokal; pengaturan provider disimpan sebagai file terenkripsi.
-- **Proteksi Rate Limiting**: Pembatasan frekuensi permintaan berbasis alamat IP pada endpoint backend untuk menghindari pemakaian kuota API yang berlebihan.
+- Streaming jawaban AI secara real-time.
+- Pemilihan model dan provider per percakapan.
+- Provider Google Gemini, OpenAI, Anthropic, Groq, dan OpenRouter.
+- Mode respons Fast, Balanced, dan Deep Thinking.
+- Pencarian web real-time melalui Tavily dan pembacaan URL publik.
+- Lampiran:
+  - Gambar JPEG, PNG, dan WebP hingga 5 MB per file, maksimal 4 gambar.
+  - Dokumen PDF, DOCX, TXT, XLSX, CSV, dan PPTX hingga 10 MB per file, maksimal 3 dokumen.
+- Ekstraksi teks dokumen dan analisis dokumen/layar untuk model yang mendukungnya.
+- Riwayat percakapan dengan judul otomatis, pencarian, pengelompokan tanggal, dan penghapusan.
+- Memori jangka panjang dengan Supabase PostgreSQL dan pgvector.
+- Autentikasi:
+  - Registrasi dan masuk dengan email/OTP.
+  - Masuk dengan Google OAuth.
+  - Sesi tamu.
+  - Pengelolaan profil, nama tampilan, kata sandi, dan penghapusan akun.
+- Pengaturan tema terang/gelap, warna aksen, bahasa, dan instruksi kepribadian AI.
+- Penyimpanan fallback lokal bila Supabase tidak tersedia.
+- Enkripsi AES-256-GCM untuk credential AI dan perlindungan rate limit.
 
----
+## Teknologi
+
+- Next.js 14.2 / React 18
+- TypeScript 5
+- Tailwind CSS
+- Vercel AI SDK
+- Supabase PostgreSQL + pgvector
+- Nodemailer dan Resend untuk pengiriman OTP
+- PDF, DOCX, XLSX, dan PPTX document parsing
+- Lucide React dan React Markdown
 
 ## Struktur Direktori
 
 ```text
 Arun-D'Chat/
-├── .env.example
-├── .gitignore
-├── next.config.mjs
-├── package.json
-├── postcss.config.mjs
-├── README.md
-├── schema.sql
-├── tailwind.config.ts
-├── tsconfig.json
 ├── src/
 │   ├── app/
 │   │   ├── api/
-│   │   │   ├── chat/
-│   │   │   │   └── route.ts
-│   │   │   ├── chats/
-│   │   │   │   ├── route.ts
-│   │   │   │   └── [id]/
-│   │   │   │       ├── route.ts
-│   │   │   │       └── messages/
-│   │   │   │           └── route.ts
-│   │   │   └── memories/
-│   │   │       └── route.ts
+│   │   │   ├── ai/              # Katalog model dan pengaturan provider
+│   │   │   ├── auth/            # Registrasi, OTP, Google OAuth, sesi, akun
+│   │   │   ├── chat/            # Streaming chat dan pencarian web
+│   │   │   ├── chats/           # Riwayat, pesan, pencarian, dan preferensi model
+│   │   │   ├── documents/       # Ekstraksi teks dokumen
+│   │   │   └── memories/        # CRUD memori
 │   │   ├── globals.css
 │   │   ├── layout.tsx
 │   │   └── page.tsx
 │   ├── components/
-│   │   ├── ChatArea.tsx
-│   │   ├── ChatInput.tsx
-│   │   ├── MarkdownRenderer.tsx
-│   │   ├── MemoryManagerModal.tsx
-│   │   └── Sidebar.tsx
 │   ├── lib/
 │   │   ├── ai/
-│   │   │   └── provider.ts
+│   │   ├── auth/
+│   │   ├── chat/
 │   │   ├── memory/
-│   │   │   └── service.ts
-│   │   ├── rate-limit.ts
-│   │   ├── supabase.ts
-│   │   └── utils.ts
+│   │   └── web/
 │   └── types/
-│       └── index.ts
+├── .env.example
+├── schema.sql
+├── package.json
+├── next.config.mjs
+├── Arun-D'Chat.bat
+└── launcher.vbs
 ```
 
----
+## Persyaratan
 
-## Setup dan Instalasi Lokal
+- Node.js 18.17 atau lebih baru
+- npm
+- API key dari satu atau lebih provider AI
+- Supabase untuk penyimpanan permanen, memori vektor, dan autentikasi lintas perangkat
 
-### 1. Prasyarat
-
-- Node.js versi 18.17.0 atau lebih baru
-- Akun Google AI Studio (untuk API Key Gemini) atau OpenAI
-- Akun Supabase (opsional jika ingin mengaktifkan penyimpanan memori permanen)
-
-### 2. Kloning Repositori dan Pasang Dependensi
+## Instalasi Lokal
 
 ```bash
 git clone https://github.com/arundaya24/Arun-D-Chat.git
@@ -104,131 +82,152 @@ cd "Arun-D'Chat"
 npm install
 ```
 
-### 3. Konfigurasi Environment Variables
-
-Salin file contoh konfigurasi:
+Salin contoh environment:
 
 ```bash
 cp .env.example .env.local
 ```
 
-Buka file `.env.local` dan sesuaikan nilainya:
+Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env.local
+```
+
+Isi variabel wajib dan opsional sesuai kebutuhan.
+
+### Provider AI
 
 ```env
-# Provider lama untuk embedding: 'google' (default) atau 'openai'
+# Provider default untuk embedding/memori
 AI_PROVIDER=google
 
-# Konfigurasi Google Gemini
-# Dapatkan API key di https://aistudio.google.com/app/apikey
-GOOGLE_GENERATIVE_AI_API_KEY=masukkan_api_key_gemini_anda
+GOOGLE_GENERATIVE_AI_API_KEY=your_google_api_key
 AI_MODEL=gemini-2.5-flash
 AI_FAST_MODEL=gemini-2.5-flash
 EMBEDDING_MODEL=gemini-embedding-001
 EMBEDDING_DIMENSIONS=768
 
-# Konfigurasi OpenAI (opsional, juga dapat dikelola dari Settings)
-# OPENAI_API_KEY=masukkan_api_key_openai_anda
-# AI_MODEL=gpt-4.1
-# AI_FAST_MODEL=gpt-4o-mini
-# EMBEDDING_MODEL=text-embedding-3-small
-# EMBEDDING_DIMENSIONS=768
-
-# API key Anthropic, Groq, dan OpenRouter dapat dikelola dari Settings,
-# atau ditentukan melalui environment server:
-# ANTHROPIC_API_KEY=
-GROQ_API_KEY=
-OPENROUTER_API_KEY=
-
-# GROQ_API_KEY dan OPENROUTER_API_KEY menjadi fallback server untuk akun
-# terdaftar yang belum menyimpan kunci sendiri. Jangan commit nilai rahasia.
-# Sesi guest tetap harus memasukkan kunci sendiri melalui Settings.
-
-# Wajib untuk mengelola key provider melalui Settings.
-# Buat password admin panjang dan secret enkripsi 32-byte unik.
-AI_SETTINGS_PASSWORD=gunakan_password_admin_yang_panjang_dan_rahasia
-AI_SETTINGS_ENCRYPTION_KEY=64_karakter_hex_dari_randomBytes_32
-
-# Opsional, untuk header referer OpenRouter saat production.
-# NEXT_PUBLIC_APP_URL=https://chat.example.com
-
-# Konfigurasi Database Supabase (diambil dari menu Project Settings > API)
-NEXT_PUBLIC_SUPABASE_URL=https://id-proyek-anda.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=masukkan_anon_key_anda
-SUPABASE_SERVICE_ROLE_KEY=masukkan_service_role_key_anda
-
-# Konfigurasi Tambahan
-DEFAULT_USER_ID=user_default_01
-RATE_LIMIT_REQUESTS_PER_MINUTE=30
+# Opsional
+# OPENAI_API_KEY=your_openai_api_key
+# ANTHROPIC_API_KEY=your_anthropic_api_key
+# GROQ_API_KEY=your_groq_api_key
+# OPENROUTER_API_KEY=your_openrouter_api_key
 ```
 
-### 4. Setup Skema Database (Supabase)
+Kunci provider juga dapat disimpan terenkripsi melalui menu pengaturan AI di aplikasi. Credential per user membutuhkan:
 
-Jika Anda menghubungkan Supabase untuk fitur memori dan riwayat percakapan:
+```env
+AI_SETTINGS_ENCRYPTION_KEY=64_karakter_hex_hasil_randomBytes_32
+AUTH_SESSION_SECRET=64_karakter_hex_yang_bersifat_rahasia
+```
 
-1. Buka dashboard proyek Anda di Supabase.
-2. Masuk ke menu **SQL Editor**.
-3. Buka file `schema.sql` pada repositori ini, salin seluruh isinya, lalu jalankan query tersebut.
-4. Skema akan mengaktifkan ekstensi `vector`, tabel `chats`, `messages`, `memories` (dimensi vektor 768), tabel preferensi model dan tabel credential provider terenkripsi, indeks HNSW, serta fungsi pencarian RAG `match_memories`.
+Buat key dengan:
 
-Untuk deployment di Vercel:
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
 
-1. Pastikan repository dengan perubahan terbaru sudah di-push dan terhubung ke proyek Vercel.
-2. Di **Vercel → Project → Settings → Environment Variables**, tambahkan `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, dan `SUPABASE_SERVICE_ROLE_KEY` dari **Supabase → Project Settings → API**.
-3. Isi variabel untuk environment yang digunakan (Production, dan Preview jika diperlukan). `SUPABASE_SERVICE_ROLE_KEY` adalah rahasia server: jangan beri awalan `NEXT_PUBLIC_` dan jangan masukkan ke kode atau chat.
-4. Setelah variabel tersimpan, jalankan ulang deployment Vercel agar aplikasi memuat konfigurasi baru.
-5. Login dengan akun terdaftar untuk menyimpan chat dan memori lintas refresh/perangkat. Mode tamu bersifat sementara.
+### Supabase
 
-*Catatan dimensi vektor:*
-- Default implementasi Google Gemini pada proyek ini menggunakan dimensi 768 (`outputDimensionality: 768`), sinkron dengan `schema.sql`.
-- Embedding OpenAI `text-embedding-3-small` dikonfigurasi ke 768 dimensi secara default agar cocok dengan skema. Jika mengubah `EMBEDDING_DIMENSIONS`, samakan dimensi kolom dan fungsi `match_memories`.
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://project-id.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
+SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
+```
 
-### Keamanan Credential Provider
+Jalankan `schema.sql` melalui **Supabase SQL Editor**. Skema membuat tabel pengguna, OTP, sesi, percakapan, pesan, preferensi model, pengaturan provider, memori, dan fungsi pencarian `match_memories`.
 
-- `AI_SETTINGS_PASSWORD` melindungi API Settings. Aplikasi belum memiliki autentikasi pengguna; untuk deployment publik, pasang autentikasi/proxy akses di depan aplikasi dan gunakan HTTPS.
-- `AI_SETTINGS_ENCRYPTION_KEY` harus merupakan secret acak 32-byte unik untuk environment tersebut. Contoh membuat hex: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
-- API key dari Settings tidak dikembalikan oleh API dan tidak disimpan di `localStorage`; backend mengenkripsinya dengan AES-256-GCM.
-- Jika `SUPABASE_SERVICE_ROLE_KEY` tersedia, ciphertext disimpan di tabel Supabase `ai_provider_settings`. Tanpa itu, ciphertext disimpan di `.data/ai_provider_settings.enc`. Di serverless/ephemeral host, gunakan Supabase agar pengaturan tidak hilang saat instance diganti.
-- Gemini tetap menggunakan `GOOGLE_GENERATIVE_AI_API_KEY` dari environment. Embedding memori memakai Google/OpenAI; jika hanya provider lain yang dikonfigurasi, chat/memory extraction tetap berjalan tetapi vector embedding membutuhkan key Google atau OpenAI.
-- Pembacaan web hanya mengambil teks halaman publik (maksimal tiga URL per pesan, maksimal 1 MB per halaman). Alamat IP privat/internal, redirect ke alamat terlarang, tipe file nonteks, dan situs yang memerlukan login atau rendering JavaScript tidak didukung. URL dalam jawaban divalidasi terhadap alamat publik dan status HTTP; yang lolos dibuat menjadi tautan klik dan yang gagal dihilangkan. Konten web diperlakukan sebagai sumber tidak tepercaya, dikirim ke provider AI yang dipilih untuk menjawab, dan tidak disimpan sebagai memori.
+`SUPABASE_SERVICE_ROLE_KEY` hanya boleh digunakan di server. Jangan tambahkan prefix `NEXT_PUBLIC_` atau commit kunci tersebut ke Git.
 
-### 5. Menjalankan Server Development
+### Autentikasi dan Google OAuth
+
+```env
+NEXT_PUBLIC_APP_URL=http://localhost:3000
+GOOGLE_CLIENT_ID=your_google_oauth_client_id
+GOOGLE_CLIENT_SECRET=your_google_oauth_client_secret
+```
+
+Tambahkan redirect URI berikut pada Google OAuth Client:
+
+```text
+http://localhost:3000/api/auth/google/callback
+```
+
+Untuk production, ganti origin tersebut dengan URL deployment, misalnya `https://chat.example.com/api/auth/google/callback`.
+
+OTP dapat dikirim melalui SMTP Gmail atau Resend:
+
+```env
+# Gmail SMTP
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_USER=your_account@gmail.com
+SMTP_PASS=your_gmail_app_password
+EMAIL_FROM="Arun-D'Chat <your_account@gmail.com>"
+
+# Atau Resend
+# RESEND_API_KEY=re_xxxxxxxxxxxx
+```
+
+### Pencarian Web
+
+Pencarian web otomatis dapat menggunakan Tavily:
+
+```env
+TAVILY_API_KEY=your_tavily_api_key
+```
+
+Tanpa Tavily, aplikasi masih dapat membaca URL HTTP/HTTPS publik yang dimasukkan langsung ke pesan. Pembacaan dibatasi maksimal 3 URL per pesan, 1 MB per halaman, dan tidak mendukung alamat internal, situs login, atau tipe file nonteks.
+
+## Menjalankan Aplikasi
+
+### Development
 
 ```bash
 npm run dev
 ```
 
-Buka peramban di alamat `http://localhost:3000`.
+Buka `http://localhost:3000`.
 
-### 6. Build Produksi
+Di Windows, `Arun-D'Chat.bat` dapat dijalankan untuk memulai server development dan membuka aplikasi di browser default.
 
-Untuk memverifikasi kompilasi produksi:
+### Production
 
 ```bash
 npm run build
 npm start
 ```
 
----
+## Endpoint API Utama
 
-## Endpoint API
+- `POST /api/chat` - Streaming jawaban AI, RAG, pencarian web, lampiran, dan fallback provider.
+- `GET /api/ai/models` - Katalog model dan status lifecycle.
+- `GET|PUT|PATCH|POST|DELETE /api/ai/settings` - Pengaturan dan credential provider.
+- `GET|POST /api/chats` - Membaca atau membuat sesi percakapan.
+- `GET|PATCH|DELETE /api/chats/:id` - Membaca, mengganti judul, atau menghapus percakapan.
+- `GET /api/chats/:id/messages` - Membaca pesan dalam satu percakapan.
+- `GET|PUT /api/chats/:id/model` - Membaca atau menyimpan model dan penggunaan konteks.
+- `GET|POST|DELETE /api/memories` - Mengelola memori pengguna.
+- `POST /api/documents/extract` - Mengekstrak isi dokumen.
+- `POST /api/auth/register` - Registrasi dan pengiriman OTP.
+- `POST /api/auth/verify-otp` - Verifikasi OTP.
+- `POST /api/auth/login` - Masuk dengan email dan kata sandi.
+- `POST /api/auth/logout` - Keluar dan menghapus sesi.
+- `GET /api/auth/session` - Membaca status sesi pengguna atau tamu.
+- `GET /api/auth/google/start` - Memulai Google OAuth.
+- `GET /api/auth/google/callback` - Menyelesaikan Google OAuth.
 
-- `POST /api/chat`: Memilih provider/model aktif, mengambil konteks memori via RAG, melakukan streaming, mengukur usage, dan mencoba provider lain yang tersedia secara berurutan sebelum output dimulai.
-- `GET /api/ai/models`: Mengambil katalog model resmi, status lifecycle, rekomendasi pengganti, dan diagnosis koneksi provider.
-- `GET/PUT/PATCH/DELETE/POST /api/ai/settings`: Mengelola status provider, credential, default model, fallback, dan tes koneksi; memerlukan header `x-ai-settings-password`.
-- `GET/PUT /api/chats/:id/model`: Mengambil/menyimpan pilihan model dan token usage per percakapan.
-- `GET /api/chat`: Health-check endpoint untuk memeriksa status aktif API dan status konfigurasi provider/database.
-- `GET /api/chats`: Mengambil daftar sesi percakapan milik pengguna.
-- `POST /api/chats`: Membuat sesi percakapan baru.
-- `DELETE /api/chats?id=:id`: Menghapus sesi percakapan beserta seluruh pesannya.
-- `GET /api/chats/:id`: Mengambil metadata sesi percakapan tertentu.
-- `PATCH /api/chats/:id`: Memperbarui judul sesi percakapan.
-- `GET /api/chats/:id/messages`: Mengambil histori pesan dari satu sesi percakapan.
-- `GET /api/memories`: Mengambil daftar memori yang telah dipelajari tentang pengguna.
-- `POST /api/memories`: Menyimpan fakta memori baru dan membuat vektor embedding secara manual.
-- `DELETE /api/memories?id=:id`: Menghapus catatan memori dari database vektor.
+## Penyimpanan dan Keamanan
 
----
+- Tanpa Supabase, chat dan memori dapat menggunakan penyimpanan lokal/file server pada environment self-hosted.
+- Pada deployment serverless atau Vercel, gunakan Supabase agar data dan credential tidak hilang saat instance berganti.
+- API key dari menu Settings dienkripsi sebelum disimpan dan tidak dikembalikan ke browser.
+- Sesi autentikasi ditandatangani menggunakan `AUTH_SESSION_SECRET` atau fallback `AI_SETTINGS_ENCRYPTION_KEY`.
+- Konten web dianggap tidak tepercaya dan tidak disimpan sebagai memori.
+- Kunci API hanya boleh disimpan sebagai rahasia server atau credential terenkripsi di backend.
+- Gunakan HTTPS dan environment variable produksi yang terpisah untuk deployment publik.
 
 ## Lisensi
 
-Proyek ini dirilis di bawah lisensi MIT.
+Proyek ini dilisensikan dengan lisensi MIT. Lihat [LICENSE.md](LICENSE.md).
