@@ -1,6 +1,26 @@
 # Arun-D'Chat
 
+<<<<<<< HEAD
 Arun-D'Chat adalah aplikasi chat AI full-stack berbasis **Next.js 14 App Router** dan **TypeScript**. Aplikasi mendukung beberapa provider AI, riwayat percakapan, autentikasi pengguna, pencarian percakapan, lampiran gambar/dokumen, pencarian web, serta memori jangka panjang berbasis vektor.
+=======
+Aplikasi web AI Chatbot full-stack berbasis Next.js 14 App Router dan TypeScript. Proyek ini dibangun dengan dukungan streaming teks real-time melalui Vercel AI SDK, penataan tata letak pesan dua arah, serta sistem memori jangka panjang otomatis menggunakan database vektor (Supabase pgvector).
+
+Arsitektur model chat mendukung Google Gemini, OpenAI, Anthropic Claude, Groq, dan OpenRouter. Daftar model aktif diambil dari API katalog resmi masing-masing provider; key tetap berada di backend.
+
+---
+
+## Tech Stack
+
+- **Framework**: Next.js 14.2 (App Router)
+- **Bahasa**: TypeScript 5
+- **Styling**: Tailwind CSS
+- **Ikon**: Lucide React
+- **AI Integration**: Vercel AI SDK (`ai`, provider Google/OpenAI/Anthropic, endpoint OpenAI-compatible Groq/OpenRouter)
+- **Database & Vektor**: Supabase (PostgreSQL + pgvector)
+- **Markdown & Syntax Highlighting**: React Markdown, Remark GFM, Rehype Highlight (dimuat secara dinamis di sisi klien)
+
+---
+>>>>>>> 25cf5b65fc75c6c5beaa9d7f25222ef56cf54e15
 
 ## Fitur Utama
 
