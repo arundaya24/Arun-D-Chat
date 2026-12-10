@@ -174,7 +174,7 @@ Tanpa Tavily, aplikasi tetap dapat membaca URL publik yang disertakan dalam pesa
 
 ## Menjalankan Aplikasi
 
-Jalankan server pengembangan:
+Jalankan server:
 
 ```bash
 npm run dev
