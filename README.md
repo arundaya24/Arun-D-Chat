@@ -1,4 +1,4 @@
-# Arun-D'Chat
+# Arun-D-Chat
 
 Aplikasi chat AI full-stack berbasis **Next.js 14**, **React 18**, dan **TypeScript**. Gunakan berbagai model AI, simpan riwayat percakapan, lampirkan dokumen, cari informasi di website, dan kelola memori percakapan.
 
