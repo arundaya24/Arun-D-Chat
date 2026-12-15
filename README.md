@@ -46,7 +46,7 @@ Aplikasi chat AI full-stack berbasis **Next.js 14**, **React 18**, dan **TypeScr
 - API key dari setidaknya satu provider AI
 - Supabase untuk penyimpanan persisten dan memori vektor
 
-## Instalasi
+## Cara Instalasi
 
 Klon repositori dan pasang dependensi:
 
